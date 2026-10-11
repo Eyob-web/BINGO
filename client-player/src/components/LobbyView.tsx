@@ -1,6 +1,6 @@
 // client-player/src/components/LobbyView.tsx
-import React from 'react';
-import { Timer, Layers, CheckCircle2, Lock } from 'lucide-react';
+import React, { useState } from 'react';
+import { Clock, Coins, Layers, Search, AlertCircle, ArrowUpRight } from 'lucide-react';
 
 export interface LockedCardInfo {
   cardId: number;
@@ -13,120 +13,168 @@ interface LobbyViewProps {
   timeRemaining: number;
   roomStatus: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
   totalPool: number;
-  stakeAmount?: number;
+  stakeAmount: number;
   selectedCardIds: number[];
   lockedCards: LockedCardInfo[];
+  walletBalance: number;
+  onOpenWallet: () => void;
   onToggleCard: (cardId: number) => void;
 }
+
+const TOTAL_CARDS = 600;
 
 export const LobbyView: React.FC<LobbyViewProps> = ({
   currentUserId,
   timeRemaining,
   roomStatus,
   totalPool,
-  stakeAmount = 10,
+  stakeAmount,
   selectedCardIds,
   lockedCards,
+  walletBalance,
+  onOpenWallet,
   onToggleCard,
 }) => {
-  // Generate 50 available cards for the grid selection
-  const allCardIds = Array.from({ length: 600 }, (_, i) => i + 1);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const lockedMap = new Map<number, LockedCardInfo>();
+  lockedCards.forEach((c) => lockedMap.set(c.cardId, c));
+
+  const allCardIds = Array.from({ length: TOTAL_CARDS }, (_, i) => i + 1);
+
+  const filteredCards = allCardIds.filter((id) => {
+    if (!searchQuery) return true;
+    return id.toString().includes(searchQuery.trim());
+  });
+
+  const isBalanceZero = walletBalance <= 0;
 
   return (
-    <div className="flex flex-col h-full max-w-md mx-auto w-full select-none">
-      {/* 1. ROOM STATUS & PRIZE POOL BAR */}
-      <div className="flex items-center justify-between p-3 rounded-2xl bg-[#121824] border border-[#1E293B] shadow-lg mb-3">
-        {/* Countdown Timer */}
-        <div className="flex items-center space-x-2.5">
-          <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500 shadow-inner">
-            <Timer className="w-5 h-5 animate-pulse" />
+    <div className="flex flex-col h-full space-y-3 pb-6">
+      {/* STATUS & POT CARD */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <div className="p-3 rounded-2xl bg-[#121824] border border-[#1E293B] flex items-center space-x-3">
+          <div className="w-9 h-9 rounded-xl bg-[#F59E0B]/10 border border-[#F59E0B]/30 flex items-center justify-center text-[#F59E0B]">
+            <Clock className="w-4 h-4 animate-pulse" />
           </div>
           <div>
-            <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-              {roomStatus === 'COUNTDOWN' ? 'STARTING IN' : 'LOBBY CLOSES'}
-            </div>
-            <div className="text-xl font-black font-mono text-white tracking-wide">
-              00:{timeRemaining < 10 ? `0${timeRemaining}` : timeRemaining}
-            </div>
+            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">
+              {roomStatus === 'COUNTDOWN' ? 'Starting in' : 'Lobby'}
+            </span>
+            <span className="text-base font-black font-mono text-white">
+              00:{timeRemaining.toString().padStart(2, '0')}
+            </span>
           </div>
         </div>
 
-        {/* Current Prize Pool */}
-        <div className="text-right">
-          <div className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-            PRIZE POT
+        <div className="p-3 rounded-2xl bg-[#121824] border border-[#1E293B] flex items-center space-x-3">
+          <div className="w-9 h-9 rounded-xl bg-[#10B981]/10 border border-[#10B981]/30 flex items-center justify-center text-[#10B981]">
+            <Coins className="w-4 h-4" />
           </div>
-          <div className="text-xl font-black font-mono text-emerald-400">
-            {totalPool.toFixed(2)} <span className="text-xs text-gray-400">ETB</span>
+          <div>
+            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">
+              Total Pot
+            </span>
+            <span className="text-base font-black font-mono text-emerald-400">
+              {totalPool.toFixed(2)} <span className="text-[10px] text-gray-400">ETB</span>
+            </span>
           </div>
         </div>
       </div>
 
-      {/* 2. STAKE & MY CARDS SUMMARY */}
-      <div className="flex items-center justify-between px-1 mb-2 text-xs font-bold text-gray-400">
-        <span className="flex items-center gap-1">
-          Stake: <span className="text-white font-mono">{stakeAmount} ETB</span>/card
-        </span>
-        <span className="flex items-center gap-1 font-mono">
-          <Layers className="w-3.5 h-3.5 text-amber-500 inline" />
-          My Cards: <span className="text-amber-400">{selectedCardIds.length}</span> / 4
-        </span>
+      {/* ZERO BALANCE WARNING BANNER */}
+      {isBalanceZero && (
+        <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between text-xs animate-in fade-in duration-200">
+          <div className="flex items-center space-x-2">
+            <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+            <div>
+              <p className="font-black text-amber-400">0.00 ETB Balance</p>
+              <p className="text-[10px] text-gray-400">Deposit to unlock and pick cards ({stakeAmount} ETB/card)</p>
+            </div>
+          </div>
+          <button
+            onClick={onOpenWallet}
+            className="flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-black font-black text-[11px] uppercase tracking-wider transition-all shadow-md shadow-amber-500/20"
+          >
+            <span>Deposit</span>
+            <ArrowUpRight className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
+      {/* CARD PICKER BAR */}
+      <div className="p-3 rounded-2xl bg-[#121824] border border-[#1E293B] space-y-2.5">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center space-x-2">
+            <Layers className="w-4 h-4 text-[#F59E0B]" />
+            <span className="text-xs font-black tracking-wide text-white uppercase">
+              Choose Cards (1 - 600)
+            </span>
+          </div>
+          <div className="text-xs font-bold text-gray-400">
+            Selected:{' '}
+            <span className="text-amber-400 font-mono font-black">{selectedCardIds.length}</span>
+            <span className="text-[10px] text-gray-500 ml-1">
+              ({selectedCardIds.length * stakeAmount} ETB)
+            </span>
+          </div>
+        </div>
+
+        {/* SEARCH INPUT */}
+        <div className="relative">
+          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+          <input
+            type="number"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search card number..."
+            className="w-full pl-9 pr-3 py-2 rounded-xl bg-[#0E131C] border border-[#222E44] text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 font-mono"
+          />
+        </div>
       </div>
 
-      {/* 3. CARD SELECTION GRID (SCROLLABLE) */}
-      <div className="flex-1 overflow-y-auto pr-0.5 pb-16 touch-pan-y">
-        <div className="grid grid-cols-5 gap-2">
-          {allCardIds.map((cardId) => {
-            const isMine = selectedCardIds.includes(cardId);
-            const lockedByOther = lockedCards.find(
-              (c) => c.cardId === cardId && c.userId !== currentUserId
-            );
+      {/* 600-CARD GRID */}
+      <div className="flex-1 min-h-[300px] overflow-y-auto pr-1">
+        <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
+          {filteredCards.map((cardId) => {
+            const isSelectedByMe = selectedCardIds.includes(cardId);
+            const lock = lockedMap.get(cardId);
+            const isLockedByOther = lock && lock.userId !== currentUserId;
 
-            let bgStyle = 'bg-[#151C2A] border-[#222E44] text-gray-300 hover:border-gray-500';
-            let label = 'OPEN';
-            let labelColor = 'text-gray-500';
+            let cardClasses =
+              'relative h-12 rounded-xl flex flex-col items-center justify-center font-mono text-xs font-black transition-all active:scale-95 border ';
 
-            if (isMine) {
-              bgStyle = 'bg-amber-500/15 border-amber-500 text-amber-400 shadow-md shadow-amber-500/20';
-              label = 'MINE';
-              labelColor = 'text-amber-400 font-black';
-            } else if (lockedByOther) {
-              bgStyle = 'bg-[#0E131C] border-gray-800/80 text-gray-600 opacity-60 cursor-not-allowed';
-              label = `@${lockedByOther.username.slice(0, 5)}`;
-              labelColor = 'text-gray-600';
+            if (isSelectedByMe) {
+              cardClasses += 'bg-amber-500 border-amber-400 text-black shadow-lg shadow-amber-500/30 scale-[1.02]';
+            } else if (isLockedByOther) {
+              cardClasses += 'bg-[#181F2C] border-[#2A374E] text-gray-500 cursor-not-allowed opacity-60';
+            } else if (isBalanceZero) {
+              cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-400 hover:border-amber-500/50 hover:bg-[#1A2332]';
+            } else {
+              cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-200 hover:border-amber-500 hover:bg-[#1A2332]';
             }
 
             return (
               <button
                 key={cardId}
-                disabled={Boolean(lockedByOther) || roomStatus !== 'LOBBY'}
+                disabled={Boolean(isLockedByOther)}
                 onClick={() => onToggleCard(cardId)}
-                className={`flex flex-col items-center justify-center py-2.5 rounded-xl border transition-all active:scale-95 duration-150 ${bgStyle}`}
+                className={cardClasses}
               >
-                <div className="flex items-center space-x-1">
-                  <span className="text-sm font-black font-mono">#{cardId}</span>
-                  {isMine && <CheckCircle2 className="w-3 h-3 text-amber-400" />}
-                  {lockedByOther && <Lock className="w-3 h-3 text-gray-600" />}
-                </div>
-                <span className={`text-[9px] uppercase tracking-wider truncate max-w-[52px] ${labelColor}`}>
-                  {label}
-                </span>
+                <span>#{cardId}</span>
+                {isSelectedByMe && (
+                  <span className="text-[8px] font-sans font-bold uppercase tracking-wider text-black">
+                    MINE
+                  </span>
+                )}
+                {isLockedByOther && (
+                  <span className="text-[7px] font-sans font-bold uppercase tracking-tight text-red-400 truncate max-w-[90%]">
+                    @{lock?.username || 'TAKEN'}
+                  </span>
+                )}
               </button>
             );
           })}
-        </div>
-      </div>
-
-      {/* 4. BOTTOM NOTICE */}
-      <div className="fixed bottom-3 left-0 right-0 max-w-md mx-auto px-3 pointer-events-none">
-        <div className="bg-[#121824]/90 backdrop-blur-md border border-[#1E293B] rounded-xl py-2 px-3 text-center shadow-2xl">
-          <p className="text-[11px] font-semibold text-gray-400">
-            {roomStatus === 'COUNTDOWN'
-              ? '⏳ Round starting! Get ready to mark your numbers.'
-              : selectedCardIds.length === 0
-              ? '👉 Select at least 1 card to join the upcoming round'
-              : `✅ ${selectedCardIds.length} card(s) locked. Waiting for round start...`}
-          </p>
         </div>
       </div>
     </div>
