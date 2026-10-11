@@ -1,5 +1,5 @@
 // client-admin/src/App.tsx
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { Shield, RefreshCw } from 'lucide-react';
 
 const API_BASE =
