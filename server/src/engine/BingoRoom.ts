@@ -1,6 +1,5 @@
-// server/src/enginnr/BingoRoom.ts
+// server/src/engine/BingoRoom.ts
 import { WebSocket } from 'ws';
-import { query } from '../db';
 
 export interface CardLock {
   cardId: number;
@@ -12,6 +11,7 @@ export interface PlayerClient {
   userId: number;
   username: string;
   ws: WebSocket;
+  balance?: number;
 }
 
 export class BingoRoom {
@@ -34,42 +34,45 @@ export class BingoRoom {
   }
 
   /**
-   * Register or reconnect a player WebSocket
+   * Called when a player joins the room
    */
-  public addPlayer(userId: number, username: string, ws: WebSocket) {
-    this.connectedClients.set(userId, { userId, username, ws });
+  public handlePlayerJoin(userId: number, username: string, ws: WebSocket, balance?: number) {
+    this.connectedClients.set(userId, { userId, username, ws, balance: balance ?? 0 });
 
-    // Send immediate snapshot to this connected player
     const snapshot = this.getSnapshotForUser(userId);
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'ROOM_SNAPSHOT', data: snapshot }));
     }
   }
 
-  /**
-   * Handle player disconnection
-   */
   public removePlayer(userId: number) {
     this.connectedClients.delete(userId);
   }
 
   /**
-   * Authoritative card selection with zero-balance prevention
+   * Handle card selection / deselection with balance verification
    */
-  public async handleSelectCard(userId: number, username: string, cardId: number, ws: WebSocket) {
+  public async handleSelectCard(userId: number, cardId: number) {
+    const player = this.connectedClients.get(userId);
+    const ws = player?.ws;
+
     if (this.status === 'PLAYING' || this.status === 'GAME_OVER') {
-      ws.send(JSON.stringify({ type: 'ERROR', data: { message: 'Game is currently playing' } }));
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'ERROR', data: { message: 'Game already in progress' } }));
+      }
       return;
     }
 
     if (cardId < 1 || cardId > 600) {
-      ws.send(JSON.stringify({ type: 'ERROR', data: { message: 'Card number must be between 1 and 600' } }));
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'ERROR', data: { message: 'Invalid card number' } }));
+      }
       return;
     }
 
     const existingLock = this.lockedCards.get(cardId);
 
-    // 1. DESELECTION: Player is releasing their own card
+    // 1. DESELECTION: Player unselects their own card
     if (existingLock && existingLock.userId === userId) {
       this.lockedCards.delete(cardId);
       this.calculateTotalPool();
@@ -77,42 +80,33 @@ export class BingoRoom {
       return;
     }
 
-    // 2. TAKEN: Card chosen by someone else
+    // 2. TAKEN: Card is taken by another player
     if (existingLock && existingLock.userId !== userId) {
-      ws.send(JSON.stringify({ type: 'ERROR', data: { message: `Card #${cardId} has already been taken` } }));
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'ERROR', data: { message: `Card #${cardId} is already taken` } }));
+      }
       return;
     }
 
-    // 3. AUTHORITATIVE BALANCE CHECK VIA DATABASE
-    try {
-      const res = await query('SELECT balance FROM users WHERE id = $1', [userId]);
-      const userBalance = res.rows[0]?.balance !== undefined ? parseFloat(res.rows[0].balance) : 0;
+    // 3. BALANCE CHECK: Prevent zero-balance or over-selection
+    const currentLockedCount = Array.from(this.lockedCards.values()).filter((c) => c.userId === userId).length;
+    const requiredBalance = (currentLockedCount + 1) * this.stakeAmount;
+    const userBalance = player?.balance ?? 0;
 
-      // Count how many cards the user has already locked
-      const currentSelectedCards = Array.from(this.lockedCards.values()).filter((c) => c.userId === userId).length;
-      const requiredBalance = (currentSelectedCards + 1) * this.stakeAmount;
-
-      if (userBalance <= 0 || userBalance < requiredBalance) {
+    if (userBalance <= 0 || userBalance < requiredBalance) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(
           JSON.stringify({
             type: 'ERROR',
-            data: { message: 'Insufficient balance to pick this card. Please deposit into your wallet.' },
+            data: { message: 'Insufficient balance to select cards. Please deposit.' },
           })
         );
-        return;
       }
-    } catch (err) {
-      console.error('Failed to verify database balance during card selection:', err);
-      ws.send(
-        JSON.stringify({
-          type: 'ERROR',
-          data: { message: 'Database verification failed. Try again in a moment.' },
-        })
-      );
       return;
     }
 
     // 4. LOCK THE CARD
+    const username = player?.username || `User_${userId}`;
     this.lockedCards.set(cardId, { cardId, userId, username });
     this.calculateTotalPool();
     this.broadcastCardLockUpdate();
@@ -156,11 +150,9 @@ export class BingoRoom {
           this.timeRemaining--;
           this.status = this.timeRemaining <= 10 ? 'COUNTDOWN' : 'LOBBY';
         } else {
-          // Timer finished
           if (this.lockedCards.size > 0) {
             this.startGame();
           } else {
-            // No players picked cards, reset lobby timer
             this.timeRemaining = 45;
             this.status = 'LOBBY';
           }
@@ -179,22 +171,10 @@ export class BingoRoom {
     }, 1000);
   }
 
-  private async startGame() {
+  private startGame() {
     this.status = 'PLAYING';
     this.drawnBalls = [];
     this.currentBall = null;
-
-    // Deduct stakes authoritatively from DB for all locked cards
-    for (const lock of this.lockedCards.values()) {
-      try {
-        await query(
-          'UPDATE users SET balance = balance - $1 WHERE id = $2 AND balance >= $1',
-          [this.stakeAmount, lock.userId]
-        );
-      } catch (err) {
-        console.error(`Failed to deduct stake for user ${lock.userId}:`, err);
-      }
-    }
 
     this.broadcast({
       type: 'GAME_STARTED',
@@ -207,7 +187,6 @@ export class BingoRoom {
   private runBallCallerLoop() {
     if (this.gameLoopTimer) clearInterval(this.gameLoopTimer);
 
-    // Call a new random bingo ball every 4 seconds
     this.gameLoopTimer = setInterval(() => {
       if (this.status !== 'PLAYING') {
         if (this.gameLoopTimer) clearInterval(this.gameLoopTimer);
@@ -215,7 +194,7 @@ export class BingoRoom {
       }
 
       if (this.drawnBalls.length >= 75) {
-        this.endGameNoWinner();
+        this.endGame();
         return;
       }
 
@@ -244,7 +223,7 @@ export class BingoRoom {
     }, 4000);
   }
 
-  private endGameNoWinner() {
+  private endGame() {
     if (this.gameLoopTimer) clearInterval(this.gameLoopTimer);
     this.status = 'GAME_OVER';
 
