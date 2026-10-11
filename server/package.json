@@ -1,0 +1,42 @@
+{
+  "name": "server",
+  "version": "1.0.0",
+  "main": "index.js",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "build": "tsc",
+    "migrate": "tsc && node dist/scripts/migrateDb.js",
+    "generate:cards": "tsc && node dist/scripts/generate500Cards.js",
+    "test:cards": "tsc && node dist/tests/verifyCards.js",
+    "test:engine": "tsc && node dist/tests/verifyWinChecker.js",
+    "test:auth": "tsc && node dist/tests/verifyAuth.js",
+    "test:room": "tsc && node dist/tests/verifyRoomLoop.js",
+    "test:wallet": "tsc && node dist/tests/verifyWalletLogic.js",
+    "test:admin": "tsc && node dist/tests/verifyAdminLogic.js",
+    "start": "tsc && node dist/src/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "",
+  "dependencies": {
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.6",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "pg": "^8.23.1",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/node": "^26.6.4",
+    "@types/pg": "^8.23.1",
+    "@types/ws": "^8.18.2",
+    "ts-node": "^10.9.2",
+    "typescript": "^7.0.2"
+  }
+}
