@@ -51,6 +51,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    document.title = "Gojjo Bingo";
     if (user?.id) {
       fetchRealBalance(user.id);
     }
