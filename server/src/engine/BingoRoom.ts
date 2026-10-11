@@ -29,7 +29,11 @@ export class BingoRoom {
   private loopTimer: NodeJS.Timeout | null = null;
   private gameLoopTimer: NodeJS.Timeout | null = null;
 
-  constructor() {
+  // Accepts optional roomId parameter to support `new BingoRoom('room_1')`
+  constructor(roomId?: string) {
+    if (roomId) {
+      this.id = roomId;
+    }
     this.startLobbyLoop();
   }
 
@@ -126,9 +130,6 @@ export class BingoRoom {
     });
   }
 
-  /**
-   * Accepts both 0 arguments and 1 argument to satisfy all server.ts call sites
-   */
   public getSnapshotForUser(userId?: number) {
     const myCards = userId
       ? Array.from(this.lockedCards.values())
@@ -147,9 +148,6 @@ export class BingoRoom {
     };
   }
 
-  /**
-   * Alias method for server.ts calls
-   */
   public getSnapshot(userId?: number) {
     return this.getSnapshotForUser(userId);
   }
@@ -255,9 +253,6 @@ export class BingoRoom {
     }, 8000);
   }
 
-  /**
-   * Accepts optional argument to prevent argument count mismatch in server.ts
-   */
   public resetToLobby(reason?: any) {
     this.status = 'LOBBY';
     this.timeRemaining = 45;
