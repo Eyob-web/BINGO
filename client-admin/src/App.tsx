@@ -1,282 +1,421 @@
-// client-player/src/App.tsx
-import { useState, useEffect, useCallback } from 'react';
-import { wsManager } from './services/socket';
-import { LobbyView, type LockedCardInfo } from './components/LobbyView';
-import { GameView } from './components/GameView';
-import { WalletDrawer } from './components/WalletDrawer';
-import { useTelegramAuth } from './hooks/useTelegramAuth';
-import {
-  announceBall,
-  resetAudioCaller,
-  playWinCelebration,
-  unlockMobileAudio,
-  stopAllAudio,
-} from './utils/bingoAudio';
-import { Trophy, Users, Wallet, User as UserIcon } from 'lucide-react';
+// client-admin/src/App.tsx
+import { useState, useEffect } from 'react';
+import { 
+  Shield, 
+  RefreshCw, 
+  Users, 
+  ArrowDownLeft, 
+  ArrowUpRight, 
+  CheckCircle, 
+  XCircle, 
+  RotateCcw,
+  Search,
+  DollarSign
+} from 'lucide-react';
 
-export default function App() {
-  const { user, token, loading } = useTelegramAuth();
-  const [roomStatus, setRoomStatus] = useState<'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER'>('LOBBY');
-  const [timeRemaining, setTimeRemaining] = useState<number>(45);
-  const [totalPool, setTotalPool] = useState<number>(0);
-  const [lockedCards, setLockedCards] = useState<LockedCardInfo[]>([]);
-  const [mySelectedCardIds, setMySelectedCardIds] = useState<number[]>([]);
+const API_BASE =
+  typeof window !== 'undefined' && window.location.hostname === 'localhost'
+    ? 'http://localhost:4000'
+    : 'https://hagere-bingo-server.onrender.com';
 
-  const [currentBall, setCurrentBall] = useState<number | null>(null);
-  const [drawnBalls, setDrawnBalls] = useState<number[]>([]);
-  const [winDetails, setWinDetails] = useState<any | null>(null);
+interface PendingTransaction {
+  id: string | number;
+  userId: number;
+  username: string;
+  type: 'DEPOSIT' | 'WITHDRAW';
+  amount: number;
+  paymentMethod: string;
+  transactionRef?: string;
+  accountDetails?: string;
+  createdAt: string;
+}
 
-  // Authoritative database wallet state (Starts at 0.00, fetched from server)
-  const [isWalletOpen, setIsWalletOpen] = useState(false);
-  const [walletBalance, setWalletBalance] = useState<number>(0.0);
+interface PlayerInfo {
+  id: number;
+  username: string;
+  balance: number;
+  status: string;
+}
 
-  // Real API Fetch for user wallet balance
-  const fetchRealBalance = useCallback(async (uid: number) => {
+export default function AdminApp() {
+  const [activeTab, setActiveTab] = useState<'OVERVIEW' | 'TRANSACTIONS' | 'PLAYERS'>('OVERVIEW');
+  const [stats, setStats] = useState({
+    activePlayers: 0,
+    totalPool: 0,
+    currentRound: 'LOBBY',
+    totalDepositsToday: 0,
+  });
+  const [transactions, setTransactions] = useState<PendingTransaction[]>([]);
+  const [players, setPlayers] = useState<PlayerInfo[]>([]);
+  const [playerSearch, setPlayerSearch] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [actionLoading, setActionLoading] = useState<string | number | null>(null);
+
+  const fetchAdminData = async () => {
+    setLoading(true);
     try {
-      const res = await fetch(`http://${window.location.hostname}:4000/api/wallet/balance?userId=${uid}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (data.balance !== undefined) {
-          setWalletBalance(Number(data.balance));
-        }
+      const statsRes = await fetch(`${API_BASE}/api/admin/stats`).catch(() => null);
+      if (statsRes && statsRes.ok) {
+        const data = await statsRes.json();
+        setStats(data);
       }
-    } catch {
-      // Backend handles fallback
+
+      const txRes = await fetch(`${API_BASE}/api/admin/transactions/pending`).catch(() => null);
+      if (txRes && txRes.ok) {
+        const txData = await txRes.json();
+        setTransactions(txData.transactions || []);
+      }
+
+      const playersRes = await fetch(`${API_BASE}/api/admin/players`).catch(() => null);
+      if (playersRes && playersRes.ok) {
+        const playersData = await playersRes.json();
+        setPlayers(playersData.players || []);
+      }
+    } catch (err) {
+      console.error('Failed to load admin dashboard data:', err);
+    } finally {
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    fetchAdminData();
   }, []);
 
-  useEffect(() => {
-    if (user?.id) {
-      fetchRealBalance(user.id);
-    }
-  }, [user, fetchRealBalance]);
-
-  useEffect(() => {
-    if (!token) return;
-
-    wsManager.connect(token);
-
-    const handleSnapshot = (data: any) => {
-      setRoomStatus(data.status);
-      setTimeRemaining(data.timeRemaining);
-      if (data.totalPool !== undefined) setTotalPool(data.totalPool);
-      if (data.lockedCards) setLockedCards(data.lockedCards);
-      if (data.myCardIds) setMySelectedCardIds(data.myCardIds);
-      if (data.drawnBalls) setDrawnBalls(data.drawnBalls);
-      if (data.currentBall !== undefined) setCurrentBall(data.currentBall);
-      if (data.userBalance !== undefined) setWalletBalance(Number(data.userBalance));
-    };
-
-    const handleTick = (data: any) => {
-      setRoomStatus(data.status);
-      setTimeRemaining(data.timeRemaining);
-      if (data.totalPool !== undefined) setTotalPool(data.totalPool);
-      if (data.lockedCards) {
-        setLockedCards(data.lockedCards);
-        if (user) {
-          const myCards = data.lockedCards
-            .filter((c: LockedCardInfo) => c.userId === user.id)
-            .map((c: LockedCardInfo) => c.cardId);
-          setMySelectedCardIds(myCards);
-        }
-      }
-    };
-
-    const handleLockUpdate = (data: any) => {
-      if (data.lockedCards) setLockedCards(data.lockedCards);
-      if (data.totalPool !== undefined) setTotalPool(data.totalPool);
-    };
-
-    const handleGameStarted = (data: any) => {
-      resetAudioCaller();
-      setRoomStatus('PLAYING');
-      setDrawnBalls([]);
-      setCurrentBall(null);
-      setWinDetails(null);
-      if (data.totalPool !== undefined) setTotalPool(data.totalPool);
-      if (user?.id) fetchRealBalance(user.id);
-    };
-
-    const handleBallDrawn = (data: any) => {
-      setCurrentBall(data.ball);
-      setDrawnBalls(data.drawnBalls || []);
-      announceBall(data.letter, data.ball);
-    };
-
-    const handleGameOver = (data: any) => {
-      setRoomStatus('GAME_OVER');
-      setWinDetails(data.winner);
-      playWinCelebration();
-      if (user?.id) fetchRealBalance(user.id);
-    };
-
-    wsManager.on('ROOM_SNAPSHOT', handleSnapshot);
-    wsManager.on('ROOM_TICK', handleTick);
-    wsManager.on('CARD_LOCK_UPDATE', handleLockUpdate);
-    wsManager.on('GAME_STARTED', handleGameStarted);
-    wsManager.on('BALL_DRAWN', handleBallDrawn);
-    wsManager.on('GAME_OVER', handleGameOver);
-
-    const handleUnload = () => {
-      stopAllAudio();
-    };
-    window.addEventListener('beforeunload', handleUnload);
-    window.addEventListener('pagehide', handleUnload);
-
-    return () => {
-      stopAllAudio();
-      window.removeEventListener('beforeunload', handleUnload);
-      window.removeEventListener('pagehide', handleUnload);
-
-      wsManager.off('ROOM_SNAPSHOT', handleSnapshot);
-      wsManager.off('ROOM_TICK', handleTick);
-      wsManager.off('CARD_LOCK_UPDATE', handleLockUpdate);
-      wsManager.off('GAME_STARTED', handleGameStarted);
-      wsManager.off('BALL_DRAWN', handleBallDrawn);
-      wsManager.off('GAME_OVER', handleGameOver);
-    };
-  }, [token, user, fetchRealBalance]);
-
-  const handleToggleCard = (cardId: number) => {
-    unlockMobileAudio();
-    wsManager.send('SELECT_CARD', { cardId });
-  };
-
-  // Real deposit through API
-  const handleDeposit = async (amount: number) => {
-    if (!user?.id) return;
+  const handleTransactionAction = async (txId: string | number, action: 'APPROVE' | 'REJECT') => {
+    setActionLoading(txId);
     try {
-      const res = await fetch(`http://${window.location.hostname}:4000/api/wallet/deposit`, {
+      const res = await fetch(`${API_BASE}/api/admin/transactions/${txId}/${action.toLowerCase()}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, amount }),
       });
       if (res.ok) {
-        fetchRealBalance(user.id);
+        setTransactions((prev) => prev.filter((t) => t.id !== txId));
+        fetchAdminData();
       }
     } catch (err) {
-      console.error('Deposit request failed:', err);
+      console.error('Failed to process transaction:', err);
+    } finally {
+      setActionLoading(null);
     }
   };
 
-  // Real withdrawal through API
-  const handleWithdraw = async (amount: number) => {
-    if (!user?.id) return;
+  const handleResetRoom = async () => {
+    if (!window.confirm('Are you sure you want to forcibly reset the bingo room back to Lobby?')) return;
     try {
-      const res = await fetch(`http://${window.location.hostname}:4000/api/wallet/withdraw`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId: user.id, amount }),
-      });
-      if (res.ok) {
-        fetchRealBalance(user.id);
-      }
+      await fetch(`${API_BASE}/api/admin/room/reset`, { method: 'POST' });
+      fetchAdminData();
     } catch (err) {
-      console.error('Withdraw request failed:', err);
+      console.error('Failed to reset bingo room:', err);
     }
   };
 
-  if (loading) {
-    return (
-      <div className="fixed inset-0 bg-[#0B0F15] text-white flex items-center justify-center">
-        <div className="w-8 h-8 border-2 border-[#F59E0B] border-t-transparent rounded-full animate-spin" />
-      </div>
-    );
-  }
+  const filteredPlayers = players.filter((p) =>
+    p.username.toLowerCase().includes(playerSearch.toLowerCase()) || p.id.toString().includes(playerSearch)
+  );
 
   return (
-    <div className="fixed inset-0 w-full h-[100dvh] bg-[#0B0F15] text-white flex flex-col overflow-hidden select-none touch-manipulation">
+    <div className="min-h-screen bg-[#0B0F15] text-white flex flex-col font-sans select-none">
       {/* HEADER */}
-      <header className="h-12 bg-[#121824] border-b border-[#1E293B] px-3 flex items-center justify-between shrink-0 z-20">
-        <div className="flex items-center space-x-2">
-          <div className="w-7 h-7 rounded-lg bg-[#F59E0B] text-black font-black flex items-center justify-center text-xs shadow-md">
-            HB
+      <header className="h-16 bg-[#121824] border-b border-[#1E293B] px-6 flex items-center justify-between sticky top-0 z-30">
+        <div className="flex items-center space-x-3">
+          <div className="w-10 h-10 rounded-xl bg-amber-500 text-black flex items-center justify-center font-black shadow-lg shadow-amber-500/20">
+            <Shield className="w-6 h-6" />
           </div>
-          <span className="font-black text-sm tracking-wide text-white">HAGERE BINGO</span>
+          <div>
+            <h1 className="text-lg font-black tracking-wide text-white">GOJJO BINGO ADMIN</h1>
+            <p className="text-xs text-gray-400">Management & Audit Control Portal</p>
+          </div>
         </div>
 
-        {/* WALLET BUTTON */}
-        <div className="flex items-center space-x-2">
+        <div className="flex items-center space-x-3">
           <button
-            onClick={() => setIsWalletOpen(true)}
-            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#1E293B] hover:bg-[#2A374E] active:scale-95 transition border border-[#334155]"
+            onClick={handleResetRoom}
+            className="flex items-center space-x-2 px-3.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/30 text-xs font-bold transition active:scale-95"
           >
-            <Wallet className="w-3.5 h-3.5 text-[#F59E0B]" />
-            <span className="text-xs font-black text-emerald-400 font-mono">
-              {walletBalance.toFixed(2)} ETB
-            </span>
+            <RotateCcw className="w-4 h-4" />
+            <span>Reset Room</span>
           </button>
 
-          <div className="w-7 h-7 rounded-full bg-[#1E293B] border border-[#334155] flex items-center justify-center text-gray-300">
-            <UserIcon className="w-3.5 h-3.5" />
-          </div>
+          <button
+            onClick={fetchAdminData}
+            disabled={loading}
+            className="flex items-center space-x-2 px-4 py-2 bg-[#1E293B] hover:bg-[#2A374E] rounded-xl text-xs font-bold transition active:scale-95 border border-[#334155]"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-amber-500' : ''}`} />
+            <span>Refresh</span>
+          </button>
         </div>
       </header>
 
-      {/* GAME OVER CELEBRATION */}
-      {roomStatus === 'GAME_OVER' && winDetails && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in zoom-in-95 duration-200">
-          <div className="bg-[#121824] border border-[#F59E0B] rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
-            <div className="w-16 h-16 rounded-full bg-[#2B2111] border border-[#F59E0B] text-[#F59E0B] flex items-center justify-center mx-auto shadow-lg shadow-[#F59E0B]/30">
-              <Trophy className="w-8 h-8 animate-bounce" />
-            </div>
+      {/* NAVIGATION TABS */}
+      <div className="bg-[#0E131C] border-b border-[#1E293B] px-6 flex space-x-6">
+        <button
+          onClick={() => setActiveTab('OVERVIEW')}
+          className={`py-3 text-xs font-bold border-b-2 transition ${
+            activeTab === 'OVERVIEW'
+              ? 'border-amber-500 text-amber-400'
+              : 'border-transparent text-gray-400 hover:text-white'
+          }`}
+        >
+          Overview
+        </button>
+        <button
+          onClick={() => setActiveTab('TRANSACTIONS')}
+          className={`py-3 text-xs font-bold border-b-2 transition flex items-center space-x-2 ${
+            activeTab === 'TRANSACTIONS'
+              ? 'border-amber-500 text-amber-400'
+              : 'border-transparent text-gray-400 hover:text-white'
+          }`}
+        >
+          <span>Pending Transactions</span>
+          {transactions.length > 0 && (
+            <span className="px-1.5 py-0.5 rounded-full bg-amber-500 text-black text-[10px] font-black">
+              {transactions.length}
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => setActiveTab('PLAYERS')}
+          className={`py-3 text-xs font-bold border-b-2 transition ${
+            activeTab === 'PLAYERS'
+              ? 'border-amber-500 text-amber-400'
+              : 'border-transparent text-gray-400 hover:text-white'
+          }`}
+        >
+          Players Directory
+        </button>
+      </div>
 
-            <div>
-              <h2 className="text-xl font-black text-white">BINGO! GAME OVER</h2>
-              <p className="text-xs text-gray-400 mt-1">
-                {winDetails.winnersCount > 1
-                  ? `Prize shared between ${winDetails.winnersCount} winners!`
-                  : 'We have a solo winner!'}
-              </p>
-            </div>
+      {/* MAIN CONTENT AREA */}
+      <main className="p-6 flex-1 overflow-y-auto space-y-6">
+        {/* TAB 1: OVERVIEW */}
+        {activeTab === 'OVERVIEW' && (
+          <>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+              <div className="p-5 rounded-2xl bg-[#121824] border border-[#1E293B]">
+                <span className="text-[11px] text-gray-400 uppercase font-bold tracking-wider">Room Status</span>
+                <div className="text-2xl font-black font-mono text-amber-400 mt-2">
+                  {stats.currentRound}
+                </div>
+              </div>
 
-            <div className="p-3.5 rounded-2xl bg-[#0E131C] border border-[#222E44] space-y-1">
-              <span className="text-[10px] uppercase font-bold text-gray-400">Total Pool Disbursed</span>
-              <div className="text-2xl font-black text-[#10B981]">
-                {Number(winDetails.totalPool).toFixed(2)} ETB
+              <div className="p-5 rounded-2xl bg-[#121824] border border-[#1E293B]">
+                <span className="text-[11px] text-gray-400 uppercase font-bold tracking-wider">Active Players</span>
+                <div className="text-2xl font-black font-mono text-blue-400 mt-2">
+                  {stats.activePlayers}
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-[#121824] border border-[#1E293B]">
+                <span className="text-[11px] text-gray-400 uppercase font-bold tracking-wider">Current Pool</span>
+                <div className="text-2xl font-black font-mono text-emerald-400 mt-2">
+                  {Number(stats.totalPool).toFixed(2)} ETB
+                </div>
+              </div>
+
+              <div className="p-5 rounded-2xl bg-[#121824] border border-[#1E293B]">
+                <span className="text-[11px] text-gray-400 uppercase font-bold tracking-wider">Today's Total Deposits</span>
+                <div className="text-2xl font-black font-mono text-purple-400 mt-2">
+                  {Number(stats.totalDepositsToday).toFixed(2)} ETB
+                </div>
               </div>
             </div>
 
-            <p className="text-[10px] text-gray-400 font-semibold">
-              Returning to lobby in a few seconds...
-            </p>
+            {/* Quick Pending Transactions Card */}
+            <div className="p-5 rounded-2xl bg-[#121824] border border-[#1E293B] space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-black uppercase text-gray-300 tracking-wider">
+                  Recent Pending Approvals
+                </h2>
+                <button
+                  onClick={() => setActiveTab('TRANSACTIONS')}
+                  className="text-xs text-amber-400 font-bold hover:underline"
+                >
+                  View All ({transactions.length})
+                </button>
+              </div>
+
+              {transactions.length === 0 ? (
+                <p className="text-xs text-gray-500 py-6 text-center">No pending deposits or withdrawals.</p>
+              ) : (
+                <div className="space-y-2">
+                  {transactions.slice(0, 5).map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="p-3 bg-[#0E131C] border border-[#1E293B] rounded-xl flex items-center justify-between text-xs"
+                    >
+                      <div className="flex items-center space-x-3">
+                        <div
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                            tx.type === 'DEPOSIT'
+                              ? 'bg-emerald-500/10 text-emerald-400'
+                              : 'bg-amber-500/10 text-amber-400'
+                          }`}
+                        >
+                          {tx.type === 'DEPOSIT' ? (
+                            <ArrowDownLeft className="w-4 h-4" />
+                          ) : (
+                            <ArrowUpRight className="w-4 h-4" />
+                          )}
+                        </div>
+                        <div>
+                          <p className="font-bold text-white">@{tx.username}</p>
+                          <p className="text-[10px] text-gray-500 font-mono">
+                            {tx.paymentMethod} • Ref: {tx.transactionRef || tx.accountDetails || 'N/A'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center space-x-3">
+                        <span className="font-black font-mono text-emerald-400 text-sm">
+                          {tx.amount.toFixed(2)} ETB
+                        </span>
+                        <button
+                          onClick={() => handleTransactionAction(tx.id, 'APPROVE')}
+                          disabled={actionLoading === tx.id}
+                          className="p-1.5 bg-emerald-500 hover:bg-emerald-600 rounded-lg text-black transition"
+                          title="Approve"
+                        >
+                          <CheckCircle className="w-4 h-4" />
+                        </button>
+                        <button
+                          onClick={() => handleTransactionAction(tx.id, 'REJECT')}
+                          disabled={actionLoading === tx.id}
+                          className="p-1.5 bg-red-500 hover:bg-red-600 rounded-lg text-white transition"
+                          title="Reject"
+                        >
+                          <XCircle className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* TAB 2: TRANSACTIONS */}
+        {activeTab === 'TRANSACTIONS' && (
+          <div className="p-5 rounded-2xl bg-[#121824] border border-[#1E293B] space-y-4">
+            <h2 className="text-sm font-black uppercase text-gray-300 tracking-wider">
+              Pending Deposits & Withdrawals
+            </h2>
+            {transactions.length === 0 ? (
+              <p className="text-xs text-gray-500 py-12 text-center">No transactions awaiting approval.</p>
+            ) : (
+              <div className="space-y-3">
+                {transactions.map((tx) => (
+                  <div
+                    key={tx.id}
+                    className="p-4 bg-[#0E131C] border border-[#1E293B] rounded-xl flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center space-x-2">
+                        <span
+                          className={`px-2 py-0.5 rounded text-[10px] font-black ${
+                            tx.type === 'DEPOSIT'
+                              ? 'bg-emerald-500/20 text-emerald-400'
+                              : 'bg-amber-500/20 text-amber-400'
+                          }`}
+                        >
+                          {tx.type}
+                        </span>
+                        <span className="font-bold text-white text-sm">@{tx.username}</span>
+                        <span className="text-gray-500 font-mono">(User ID: {tx.userId})</span>
+                      </div>
+                      <p className="text-gray-400 mt-1.5 font-mono text-[11px]">
+                        Payment Method: <span className="text-white">{tx.paymentMethod}</span> | Reference / Phone:{' '}
+                        <span className="text-amber-400">{tx.transactionRef || tx.accountDetails || 'N/A'}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex items-center space-x-4">
+                      <span className="text-base font-black font-mono text-emerald-400">
+                        {tx.amount.toFixed(2)} ETB
+                      </span>
+                      <div className="flex space-x-2">
+                        <button
+                          onClick={() => handleTransactionAction(tx.id, 'APPROVE')}
+                          disabled={actionLoading === tx.id}
+                          className="flex items-center space-x-1.5 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 rounded-xl text-black font-bold transition active:scale-95"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          <span>Approve</span>
+                        </button>
+                        <button
+                          onClick={() => handleTransactionAction(tx.id, 'REJECT')}
+                          disabled={actionLoading === tx.id}
+                          className="flex items-center space-x-1.5 px-3 py-1.5 bg-red-500/20 hover:bg-red-500/30 text-red-400 border border-red-500/30 rounded-xl font-bold transition active:scale-95"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Reject</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
 
-      {/* VIEWS */}
-      {roomStatus === 'LOBBY' || roomStatus === 'COUNTDOWN' ? (
-        <div className="flex-1 overflow-y-auto p-3">
-          <LobbyView
-            currentUserId={user?.id || 0}
-            timeRemaining={timeRemaining}
-            roomStatus={roomStatus}
-            totalPool={totalPool}
-            stakeAmount={10}
-            selectedCardIds={mySelectedCardIds}
-            lockedCards={lockedCards}
-            onToggleCard={handleToggleCard}
-          />
-        </div>
-      ) : (
-        <div className="flex-1 min-h-0 w-full overflow-hidden">
-          <GameView
-            currentBall={currentBall}
-            drawnBalls={drawnBalls}
-            mySelectedCardIds={mySelectedCardIds}
-            totalPool={totalPool}
-          />
-        </div>
-      )}
+        {/* TAB 3: PLAYERS */}
+        {activeTab === 'PLAYERS' && (
+          <div className="p-5 rounded-2xl bg-[#121824] border border-[#1E293B] space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-black uppercase text-gray-300 tracking-wider">
+                Registered Players Directory
+              </h2>
+              <div className="relative w-64">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+                <input
+                  type="text"
+                  placeholder="Search username or ID..."
+                  value={playerSearch}
+                  onChange={(e) => setPlayerSearch(e.target.value)}
+                  className="w-full pl-9 pr-3 py-1.5 bg-[#0E131C] border border-[#222E44] rounded-xl text-xs text-white focus:outline-none focus:border-amber-500"
+                />
+              </div>
+            </div>
 
-      {/* REAL WALLET DRAWER */}
-      <WalletDrawer
-        isOpen={isWalletOpen}
-        onClose={() => setIsWalletOpen(false)}
-        balance={walletBalance}
-        onDeposit={handleDeposit}
-        onWithdraw={handleWithdraw}
-      />
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-[#1E293B] text-gray-500 font-bold uppercase text-[10px]">
+                    <th className="py-2.5 px-3">Player ID</th>
+                    <th className="py-2.5 px-3">Username</th>
+                    <th className="py-2.5 px-3">Wallet Balance</th>
+                    <th className="py-2.5 px-3">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#1E293B]/60">
+                  {filteredPlayers.map((player) => (
+                    <tr key={player.id} className="hover:bg-[#182132]/40 transition">
+                      <td className="py-2.5 px-3 font-mono text-gray-400">{player.id}</td>
+                      <td className="py-2.5 px-3 font-bold text-white">@{player.username}</td>
+                      <td className="py-2.5 px-3 font-mono text-emerald-400 font-bold">
+                        {Number(player.balance).toFixed(2)} ETB
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 text-[10px] font-bold">
+                          {player.status || 'Active'}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                  {filteredPlayers.length === 0 && (
+                    <tr>
+                      <td colSpan={4} className="py-8 text-center text-gray-500">
+                        No registered players matching your query.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </main>
     </div>
   );
 }
