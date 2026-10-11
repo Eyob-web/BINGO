@@ -50,7 +50,7 @@ export class BingoRoom {
   }
 
   /**
-   * Handle card selection / deselection with balance verification
+   * Card selection with authoritative balance guard
    */
   public async handleSelectCard(userId: number, cardId: number) {
     const player = this.connectedClients.get(userId);
@@ -72,7 +72,7 @@ export class BingoRoom {
 
     const existingLock = this.lockedCards.get(cardId);
 
-    // 1. DESELECTION: Player unselects their own card
+    // 1. Deselection: Player unselects their own card
     if (existingLock && existingLock.userId === userId) {
       this.lockedCards.delete(cardId);
       this.calculateTotalPool();
@@ -80,7 +80,7 @@ export class BingoRoom {
       return;
     }
 
-    // 2. TAKEN: Card is taken by another player
+    // 2. Taken: Card already claimed by someone else
     if (existingLock && existingLock.userId !== userId) {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.send(JSON.stringify({ type: 'ERROR', data: { message: `Card #${cardId} is already taken` } }));
@@ -88,7 +88,7 @@ export class BingoRoom {
       return;
     }
 
-    // 3. BALANCE CHECK: Prevent zero-balance or over-selection
+    // 3. Balance verification
     const currentLockedCount = Array.from(this.lockedCards.values()).filter((c) => c.userId === userId).length;
     const requiredBalance = (currentLockedCount + 1) * this.stakeAmount;
     const userBalance = player?.balance ?? 0;
@@ -105,7 +105,7 @@ export class BingoRoom {
       return;
     }
 
-    // 4. LOCK THE CARD
+    // 4. Lock card
     const username = player?.username || `User_${userId}`;
     this.lockedCards.set(cardId, { cardId, userId, username });
     this.calculateTotalPool();
@@ -126,10 +126,15 @@ export class BingoRoom {
     });
   }
 
-  public getSnapshotForUser(userId: number) {
-    const myCards = Array.from(this.lockedCards.values())
-      .filter((c) => c.userId === userId)
-      .map((c) => c.cardId);
+  /**
+   * Accepts both 0 arguments and 1 argument to satisfy all server.ts call sites
+   */
+  public getSnapshotForUser(userId?: number) {
+    const myCards = userId
+      ? Array.from(this.lockedCards.values())
+          .filter((c) => c.userId === userId)
+          .map((c) => c.cardId)
+      : [];
 
     return {
       status: this.status,
@@ -140,6 +145,13 @@ export class BingoRoom {
       drawnBalls: this.drawnBalls,
       currentBall: this.currentBall,
     };
+  }
+
+  /**
+   * Alias method for server.ts calls
+   */
+  public getSnapshot(userId?: number) {
+    return this.getSnapshotForUser(userId);
   }
 
   private startLobbyLoop() {
@@ -243,7 +255,10 @@ export class BingoRoom {
     }, 8000);
   }
 
-  public resetToLobby() {
+  /**
+   * Accepts optional argument to prevent argument count mismatch in server.ts
+   */
+  public resetToLobby(reason?: any) {
     this.status = 'LOBBY';
     this.timeRemaining = 45;
     this.lockedCards.clear();
