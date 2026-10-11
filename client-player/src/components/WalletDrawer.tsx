@@ -393,3 +393,7 @@ export const WalletDrawer: React.FC<WalletDrawerProps> = ({
     </div>
   );
 };
+const API_BASE =
+typeof window !== 'undefined' && window.location.hostname === 'localhost'
+  ? 'http://localhost:4000'
+  : (import.meta.env.VITE_API_URL || 'https://hagere-bingo-server.onrender.com');

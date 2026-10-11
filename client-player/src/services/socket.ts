@@ -3,80 +3,97 @@
 type MessageHandler = (data: any) => void;
 
 class WebSocketManager {
-  private ws: WebSocket | null = null;
-  private handlers: Map<string, MessageHandler[]> = new Map();
-  private token: string = '';
+  private socket: WebSocket | null = null;
+  private listeners: Map<string, Set<MessageHandler>> = new Map();
   private reconnectTimer: any = null;
+  private currentToken: string | null = null;
+
+  private cleanUrl(rawUrl: string): string {
+    // Strip markdown formatting if accidentally pasted
+    let url = rawUrl.replace(/\[\vert{}\]|\(https?:\/\/[^\)]+\)/g, '').trim();
+    if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
+      url = 'wss://hagere-bingo-server.onrender.com/ws';
+    }
+    return url;
+  }
 
   public connect(token: string) {
-    this.token = token;
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+    this.currentToken = token;
+
+    if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
-    // Determine host: if in dev on localhost:5173, point directly to ws://localhost:4000
-    const host = window.location.hostname || 'localhost';
-    const isHttps = window.location.protocol === 'https:';
-    const protocol = isHttps ? 'wss:' : 'ws:';
-    
-    // In production uses VITE_WS_URL, in local dev points to port 4000
-    const wsUrl = import.meta.env.VITE_WS_URL || `${protocol}//${host}:4000/ws?token=${encodeURIComponent(token)}`;
+    const rawEnv = import.meta.env.VITE_WS_URL || 'wss://hagere-bingo-server.onrender.com/ws';
+    const baseUrl = this.cleanUrl(rawEnv);
+    const finalUrl = `${baseUrl}?token=${encodeURIComponent(token)}`;
 
-    console.log('🔌 Connecting WebSocket to:', wsUrl);
-    this.ws = new WebSocket(wsUrl);
+    console.log('🔌 Connecting WebSocket to:', baseUrl);
 
-    this.ws.onopen = () => {
-      console.log('✅ WebSocket Connected Successfully!');
-      if (this.reconnectTimer) {
-        clearTimeout(this.reconnectTimer);
-        this.reconnectTimer = null;
-      }
-    };
+    try {
+      this.socket = new WebSocket(finalUrl);
 
-    this.ws.onmessage = (event) => {
-      try {
-        const data = JSON.parse(event.data);
-        const callbacks = this.handlers.get(data.type) || [];
-        callbacks.forEach((cb) => cb(data));
-      } catch (err) {
-        console.error('Error parsing WS message:', err);
-      }
-    };
-
-    this.ws.onclose = () => {
-      console.warn('⚠️ WebSocket Disconnected. Retrying in 2 seconds...');
-      this.ws = null;
-      if (!this.reconnectTimer) {
-        this.reconnectTimer = setTimeout(() => {
+      this.socket.onopen = () => {
+        console.log('✅ WebSocket Connected Successfully!');
+        if (this.reconnectTimer) {
+          clearTimeout(this.reconnectTimer);
           this.reconnectTimer = null;
-          this.connect(this.token);
-        }, 2000);
-      }
-    };
+        }
+      };
 
-    this.ws.onerror = (err) => {
-      console.error('❌ WebSocket error occurred:', err);
-    };
+      this.socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          const handlers = this.listeners.get(payload.type);
+          if (handlers) {
+            handlers.forEach((h) => h(payload.data));
+          }
+        } catch (err) {
+          console.error('Error parsing WebSocket message:', err);
+        }
+      };
+
+      this.socket.onclose = () => {
+        console.warn('⚠️ WebSocket disconnected. Reconnecting in 3s...');
+        this.scheduleReconnect();
+      };
+
+      this.socket.onerror = (err) => {
+        console.error('❌ WebSocket error:', err);
+      };
+    } catch (err) {
+      console.error('Failed to initialize WebSocket:', err);
+      this.scheduleReconnect();
+    }
+  }
+
+  private scheduleReconnect() {
+    if (this.reconnectTimer) return;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.currentToken) {
+        this.connect(this.currentToken);
+      }
+    }, 3000);
+  }
+
+  public send(type: string, data: any = {}) {
+    if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+      this.socket.send(JSON.stringify({ type, data }));
+    }
   }
 
   public on(type: string, handler: MessageHandler) {
-    if (!this.handlers.has(type)) {
-      this.handlers.set(type, []);
+    if (!this.listeners.has(type)) {
+      this.listeners.set(type, new Set());
     }
-    this.handlers.get(type)!.push(handler);
+    this.listeners.get(type)!.add(handler);
   }
 
   public off(type: string, handler: MessageHandler) {
-    const list = this.handlers.get(type);
-    if (!list) return;
-    this.handlers.set(type, list.filter((cb) => cb !== handler));
-  }
-
-  public send(type: string, payload: object = {}) {
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type, ...payload }));
-    } else {
-      console.warn('Cannot send action, socket is closed:', type);
+    const handlers = this.listeners.get(type);
+    if (handlers) {
+      handlers.delete(handler);
     }
   }
 }

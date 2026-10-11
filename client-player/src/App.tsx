@@ -3,10 +3,9 @@ import React, { useState, useEffect } from 'react';
 import { X, Wallet, ArrowDownCircle, ArrowUpCircle, History, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 const API_BASE =
-  import.meta.env.VITE_API_URL ||
-  (typeof window !== 'undefined' && window.location.hostname === 'localhost'
-    ? 'http://localhost:4000'
-    : '');
+typeof window !== 'undefined' && window.location.hostname === 'localhost'
+  ? 'http://localhost:4000'
+  : (import.meta.env.VITE_API_URL || 'https://hagere-bingo-server.onrender.com');
 
 interface PaymentMethod {
   id: string;
