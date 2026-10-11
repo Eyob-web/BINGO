@@ -1,84 +1,282 @@
-// client-admin/src/App.tsx
-import React, { useState, useEffect } from 'react';
-import { Shield, RefreshCw } from 'lucide-react';
+// client-player/src/App.tsx
+import { useState, useEffect, useCallback } from 'react';
+import { wsManager } from './services/socket';
+import { LobbyView, type LockedCardInfo } from './components/LobbyView';
+import { GameView } from './components/GameView';
+import { WalletDrawer } from './components/WalletDrawer';
+import { useTelegramAuth } from './hooks/useTelegramAuth';
+import {
+  announceBall,
+  resetAudioCaller,
+  playWinCelebration,
+  unlockMobileAudio,
+  stopAllAudio,
+} from './utils/bingoAudio';
+import { Trophy, Users, Wallet, User as UserIcon } from 'lucide-react';
 
-const API_BASE =
-  typeof window !== 'undefined' && window.location.hostname === 'localhost'
-    ? 'http://localhost:4000'
-    : 'https://hagere-bingo-server.onrender.com';
+export default function App() {
+  const { user, token, loading } = useTelegramAuth();
+  const [roomStatus, setRoomStatus] = useState<'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER'>('LOBBY');
+  const [timeRemaining, setTimeRemaining] = useState<number>(45);
+  const [totalPool, setTotalPool] = useState<number>(0);
+  const [lockedCards, setLockedCards] = useState<LockedCardInfo[]>([]);
+  const [mySelectedCardIds, setMySelectedCardIds] = useState<number[]>([]);
 
-export default function AdminApp() {
-  const [stats, setStats] = useState({
-    activePlayers: 0,
-    totalPool: 0,
-    currentRound: 'LOBBY',
-  });
-  const [loading, setLoading] = useState(false);
+  const [currentBall, setCurrentBall] = useState<number | null>(null);
+  const [drawnBalls, setDrawnBalls] = useState<number[]>([]);
+  const [winDetails, setWinDetails] = useState<any | null>(null);
 
-  const fetchStats = async () => {
-    setLoading(true);
+  // Authoritative database wallet state (Starts at 0.00, fetched from server)
+  const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [walletBalance, setWalletBalance] = useState<number>(0.0);
+
+  // Real API Fetch for user wallet balance
+  const fetchRealBalance = useCallback(async (uid: number) => {
     try {
-      const res = await fetch(`${API_BASE}/api/admin/stats`);
+      const res = await fetch(`http://${window.location.hostname}:4000/api/wallet/balance?userId=${uid}`);
       if (res.ok) {
         const data = await res.json();
-        setStats(data);
+        if (data.balance !== undefined) {
+          setWalletBalance(Number(data.balance));
+        }
+      }
+    } catch {
+      // Backend handles fallback
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user?.id) {
+      fetchRealBalance(user.id);
+    }
+  }, [user, fetchRealBalance]);
+
+  useEffect(() => {
+    if (!token) return;
+
+    wsManager.connect(token);
+
+    const handleSnapshot = (data: any) => {
+      setRoomStatus(data.status);
+      setTimeRemaining(data.timeRemaining);
+      if (data.totalPool !== undefined) setTotalPool(data.totalPool);
+      if (data.lockedCards) setLockedCards(data.lockedCards);
+      if (data.myCardIds) setMySelectedCardIds(data.myCardIds);
+      if (data.drawnBalls) setDrawnBalls(data.drawnBalls);
+      if (data.currentBall !== undefined) setCurrentBall(data.currentBall);
+      if (data.userBalance !== undefined) setWalletBalance(Number(data.userBalance));
+    };
+
+    const handleTick = (data: any) => {
+      setRoomStatus(data.status);
+      setTimeRemaining(data.timeRemaining);
+      if (data.totalPool !== undefined) setTotalPool(data.totalPool);
+      if (data.lockedCards) {
+        setLockedCards(data.lockedCards);
+        if (user) {
+          const myCards = data.lockedCards
+            .filter((c: LockedCardInfo) => c.userId === user.id)
+            .map((c: LockedCardInfo) => c.cardId);
+          setMySelectedCardIds(myCards);
+        }
+      }
+    };
+
+    const handleLockUpdate = (data: any) => {
+      if (data.lockedCards) setLockedCards(data.lockedCards);
+      if (data.totalPool !== undefined) setTotalPool(data.totalPool);
+    };
+
+    const handleGameStarted = (data: any) => {
+      resetAudioCaller();
+      setRoomStatus('PLAYING');
+      setDrawnBalls([]);
+      setCurrentBall(null);
+      setWinDetails(null);
+      if (data.totalPool !== undefined) setTotalPool(data.totalPool);
+      if (user?.id) fetchRealBalance(user.id);
+    };
+
+    const handleBallDrawn = (data: any) => {
+      setCurrentBall(data.ball);
+      setDrawnBalls(data.drawnBalls || []);
+      announceBall(data.letter, data.ball);
+    };
+
+    const handleGameOver = (data: any) => {
+      setRoomStatus('GAME_OVER');
+      setWinDetails(data.winner);
+      playWinCelebration();
+      if (user?.id) fetchRealBalance(user.id);
+    };
+
+    wsManager.on('ROOM_SNAPSHOT', handleSnapshot);
+    wsManager.on('ROOM_TICK', handleTick);
+    wsManager.on('CARD_LOCK_UPDATE', handleLockUpdate);
+    wsManager.on('GAME_STARTED', handleGameStarted);
+    wsManager.on('BALL_DRAWN', handleBallDrawn);
+    wsManager.on('GAME_OVER', handleGameOver);
+
+    const handleUnload = () => {
+      stopAllAudio();
+    };
+    window.addEventListener('beforeunload', handleUnload);
+    window.addEventListener('pagehide', handleUnload);
+
+    return () => {
+      stopAllAudio();
+      window.removeEventListener('beforeunload', handleUnload);
+      window.removeEventListener('pagehide', handleUnload);
+
+      wsManager.off('ROOM_SNAPSHOT', handleSnapshot);
+      wsManager.off('ROOM_TICK', handleTick);
+      wsManager.off('CARD_LOCK_UPDATE', handleLockUpdate);
+      wsManager.off('GAME_STARTED', handleGameStarted);
+      wsManager.off('BALL_DRAWN', handleBallDrawn);
+      wsManager.off('GAME_OVER', handleGameOver);
+    };
+  }, [token, user, fetchRealBalance]);
+
+  const handleToggleCard = (cardId: number) => {
+    unlockMobileAudio();
+    wsManager.send('SELECT_CARD', { cardId });
+  };
+
+  // Real deposit through API
+  const handleDeposit = async (amount: number) => {
+    if (!user?.id) return;
+    try {
+      const res = await fetch(`http://${window.location.hostname}:4000/api/wallet/deposit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id, amount }),
+      });
+      if (res.ok) {
+        fetchRealBalance(user.id);
       }
     } catch (err) {
-      console.error('Failed to fetch admin stats:', err);
-    } finally {
-      setLoading(false);
+      console.error('Deposit request failed:', err);
     }
   };
 
-  useEffect(() => {
-    fetchStats();
-  }, []);
+  // Real withdrawal through API
+  const handleWithdraw = async (amount: number) => {
+    if (!user?.id) return;
+    try {
+      const res = await fetch(`http://${window.location.hostname}:4000/api/wallet/withdraw`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId: user.id, amount }),
+      });
+      if (res.ok) {
+        fetchRealBalance(user.id);
+      }
+    } catch (err) {
+      console.error('Withdraw request failed:', err);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="fixed inset-0 bg-[#0B0F15] text-white flex items-center justify-center">
+        <div className="w-8 h-8 border-2 border-[#F59E0B] border-t-transparent rounded-full animate-spin" />
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-[#0B0F15] text-white p-6">
-      <header className="flex items-center justify-between border-b border-[#1E293B] pb-4 mb-6">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-xl bg-amber-500 text-black flex items-center justify-center font-black">
-            <Shield className="w-6 h-6" />
+    <div className="fixed inset-0 w-full h-[100dvh] bg-[#0B0F15] text-white flex flex-col overflow-hidden select-none touch-manipulation">
+      {/* HEADER */}
+      <header className="h-12 bg-[#121824] border-b border-[#1E293B] px-3 flex items-center justify-between shrink-0 z-20">
+        <div className="flex items-center space-x-2">
+          <div className="w-7 h-7 rounded-lg bg-[#F59E0B] text-black font-black flex items-center justify-center text-xs shadow-md">
+            HB
           </div>
-          <div>
-            <h1 className="text-xl font-black tracking-wide">GOJJO BINGO ADMIN</h1>
-            <p className="text-xs text-gray-400">Management & Audit Portal</p>
-          </div>
+          <span className="font-black text-sm tracking-wide text-white">HAGERE BINGO</span>
         </div>
 
-        <button
-          onClick={fetchStats}
-          disabled={loading}
-          className="flex items-center space-x-2 px-4 py-2 bg-[#1E293B] hover:bg-[#2A374E] rounded-xl text-xs font-bold transition active:scale-95 border border-[#334155]"
-        >
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
+        {/* WALLET BUTTON */}
+        <div className="flex items-center space-x-2">
+          <button
+            onClick={() => setIsWalletOpen(true)}
+            className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-[#1E293B] hover:bg-[#2A374E] active:scale-95 transition border border-[#334155]"
+          >
+            <Wallet className="w-3.5 h-3.5 text-[#F59E0B]" />
+            <span className="text-xs font-black text-emerald-400 font-mono">
+              {walletBalance.toFixed(2)} ETB
+            </span>
+          </button>
+
+          <div className="w-7 h-7 rounded-full bg-[#1E293B] border border-[#334155] flex items-center justify-center text-gray-300">
+            <UserIcon className="w-3.5 h-3.5" />
+          </div>
+        </div>
       </header>
 
-      <main className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <div className="p-4 rounded-2xl bg-[#121824] border border-[#1E293B]">
-          <span className="text-xs text-gray-400 uppercase font-bold">Room Status</span>
-          <div className="text-2xl font-black font-mono text-amber-400 mt-1">
-            {stats.currentRound}
-          </div>
-        </div>
+      {/* GAME OVER CELEBRATION */}
+      {roomStatus === 'GAME_OVER' && winDetails && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 backdrop-blur-md p-4 animate-in fade-in zoom-in-95 duration-200">
+          <div className="bg-[#121824] border border-[#F59E0B] rounded-3xl p-6 max-w-sm w-full text-center space-y-4 shadow-2xl">
+            <div className="w-16 h-16 rounded-full bg-[#2B2111] border border-[#F59E0B] text-[#F59E0B] flex items-center justify-center mx-auto shadow-lg shadow-[#F59E0B]/30">
+              <Trophy className="w-8 h-8 animate-bounce" />
+            </div>
 
-        <div className="p-4 rounded-2xl bg-[#121824] border border-[#1E293B]">
-          <span className="text-xs text-gray-400 uppercase font-bold">Active Players</span>
-          <div className="text-2xl font-black font-mono text-blue-400 mt-1">
-            {stats.activePlayers}
-          </div>
-        </div>
+            <div>
+              <h2 className="text-xl font-black text-white">BINGO! GAME OVER</h2>
+              <p className="text-xs text-gray-400 mt-1">
+                {winDetails.winnersCount > 1
+                  ? `Prize shared between ${winDetails.winnersCount} winners!`
+                  : 'We have a solo winner!'}
+              </p>
+            </div>
 
-        <div className="p-4 rounded-2xl bg-[#121824] border border-[#1E293B]">
-          <span className="text-xs text-gray-400 uppercase font-bold">Current Pool</span>
-          <div className="text-2xl font-black font-mono text-emerald-400 mt-1">
-            {Number(stats.totalPool).toFixed(2)} ETB
+            <div className="p-3.5 rounded-2xl bg-[#0E131C] border border-[#222E44] space-y-1">
+              <span className="text-[10px] uppercase font-bold text-gray-400">Total Pool Disbursed</span>
+              <div className="text-2xl font-black text-[#10B981]">
+                {Number(winDetails.totalPool).toFixed(2)} ETB
+              </div>
+            </div>
+
+            <p className="text-[10px] text-gray-400 font-semibold">
+              Returning to lobby in a few seconds...
+            </p>
           </div>
         </div>
-      </main>
+      )}
+
+      {/* VIEWS */}
+      {roomStatus === 'LOBBY' || roomStatus === 'COUNTDOWN' ? (
+        <div className="flex-1 overflow-y-auto p-3">
+          <LobbyView
+            currentUserId={user?.id || 0}
+            timeRemaining={timeRemaining}
+            roomStatus={roomStatus}
+            totalPool={totalPool}
+            stakeAmount={10}
+            selectedCardIds={mySelectedCardIds}
+            lockedCards={lockedCards}
+            onToggleCard={handleToggleCard}
+          />
+        </div>
+      ) : (
+        <div className="flex-1 min-h-0 w-full overflow-hidden">
+          <GameView
+            currentBall={currentBall}
+            drawnBalls={drawnBalls}
+            mySelectedCardIds={mySelectedCardIds}
+            totalPool={totalPool}
+          />
+        </div>
+      )}
+
+      {/* REAL WALLET DRAWER */}
+      <WalletDrawer
+        isOpen={isWalletOpen}
+        onClose={() => setIsWalletOpen(false)}
+        balance={walletBalance}
+        onDeposit={handleDeposit}
+        onWithdraw={handleWithdraw}
+      />
     </div>
   );
 }
