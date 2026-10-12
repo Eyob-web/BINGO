@@ -3,17 +3,16 @@ import { WebSocket } from 'ws';
 import { db } from '../store';
 
 export interface ConnectedPlayer {
-  userId: number;
+  userId: string;
   username: string;
   ws: WebSocket;
-  balance: number;
   selectedCards: number[];
 }
 
 export class BingoRoom {
   public id: string;
   public status: 'LOBBY' | 'PLAYING' | 'ENDED' = 'LOBBY';
-  public connectedClients: Map<number, ConnectedPlayer> = new Map();
+  public connectedClients: Map<string, ConnectedPlayer> = new Map();
   public totalPool: number = 0;
   public cardPrice: number = 10;
   public lobbyDuration: number = 60;
@@ -32,7 +31,7 @@ export class BingoRoom {
 
   public updateConfig(config: { lobbyDuration?: number; cardPrice?: number }) {
     if (config.lobbyDuration !== undefined && !isNaN(config.lobbyDuration)) {
-      this.lobbyDuration = Math.max(10, Number(config.lobbyDuration));
+      this.lobbyDuration = Math.max(5, Number(config.lobbyDuration));
       if (this.status === 'LOBBY') {
         this.remainingTime = this.lobbyDuration;
       }
@@ -53,18 +52,18 @@ export class BingoRoom {
     });
   }
 
-  public handlePlayerJoin(userId: number, username: string, ws: WebSocket) {
-    const currentBalance = db.getBalance(userId);
-    const existing = this.connectedClients.get(userId);
+  public handlePlayerJoin(userId: string | number, username: string, ws: WebSocket) {
+    const uid = String(userId);
+    const currentBalance = db.getBalance(uid);
+    const existing = this.connectedClients.get(uid);
     const selectedCards = existing ? existing.selectedCards : [];
 
-    const cleanName = username && username.trim() !== '' ? username.trim() : `Player_${userId}`;
+    const cleanName = username && username.trim() !== '' ? username.trim() : `Player_${uid}`;
 
-    this.connectedClients.set(userId, {
-      userId,
+    this.connectedClients.set(uid, {
+      userId: uid,
       username: cleanName,
       ws,
-      balance: currentBalance,
       selectedCards,
     });
 
@@ -89,37 +88,38 @@ export class BingoRoom {
     this.broadcastPlayerList();
   }
 
-  public removePlayer(userId: number) {
-    this.connectedClients.delete(userId);
+  public removePlayer(userId: string | number) {
+    this.connectedClients.delete(String(userId));
     this.broadcastPlayerList();
   }
 
-  public handleSelectCard(userId: number, cardId: number): { success: boolean; error?: string } {
-    const player = this.connectedClients.get(userId);
-    if (!player) return { success: false, error: 'Player session not found' };
+  public handleSelectCard(userId: string | number, cardId: number): { success: boolean; error?: string } {
+    const uid = String(userId);
+    const player = this.connectedClients.get(uid);
+    if (!player) return { success: false, error: 'Session not found. Please reload.' };
 
     if (this.status !== 'LOBBY') {
-      return { success: false, error: 'Round already started, please wait for next lobby.' };
+      return { success: false, error: 'Round in progress! Wait for next lobby.' };
     }
 
-    const currentBalance = db.getBalance(userId);
+    const currentBalance = db.getBalance(uid);
     const cardIndex = player.selectedCards.indexOf(cardId);
 
+    let updatedBalance = currentBalance;
+
     if (cardIndex > -1) {
-      // Unselect card & refund
+      // Unselect card: refund
       player.selectedCards.splice(cardIndex, 1);
-      const newBal = currentBalance + this.cardPrice;
-      db.setBalance(userId, newBal);
-      player.balance = newBal;
+      updatedBalance = currentBalance + this.cardPrice;
+      db.setBalance(uid, updatedBalance);
       this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
     } else {
-      // Select card & deduct
+      // Select card: check balance
       if (currentBalance < this.cardPrice) {
-        return { success: false, error: 'Insufficient balance to pick this card!' };
+        return { success: false, error: `Insufficient balance! Card costs ${this.cardPrice} ETB.` };
       }
-      const newBal = currentBalance - this.cardPrice;
-      db.setBalance(userId, newBal);
-      player.balance = newBal;
+      updatedBalance = currentBalance - this.cardPrice;
+      db.setBalance(uid, updatedBalance);
       player.selectedCards.push(cardId);
       this.totalPool += this.cardPrice;
     }
@@ -131,7 +131,7 @@ export class BingoRoom {
           data: {
             cardId,
             selectedCards: player.selectedCards,
-            balance: player.balance,
+            balance: updatedBalance,
             totalPool: this.totalPool,
           },
         })
@@ -173,7 +173,6 @@ export class BingoRoom {
       data: { totalPool: this.totalPool },
     });
 
-    // Auto reset back to lobby after 35 seconds of play
     setTimeout(() => {
       this.resetToLobby();
     }, 35000);

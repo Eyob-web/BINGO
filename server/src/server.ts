@@ -183,10 +183,11 @@ app.post('/api/admin/transactions/:id/:action', (req: Request, res: Response) =>
   if (!tx) return res.status(404).json({ error: 'Transaction not found' });
 
   if (targetStatus === 'APPROVED') {
-    const cur = db.getBalance(tx.userId);
+    const numUid = Number(tx.userId);
+    const cur = db.getBalance(numUid);
     const updated = tx.type === 'DEPOSIT' ? cur + tx.amount : Math.max(0, cur - tx.amount);
-    db.setBalance(tx.userId, updated);
-
+    db.setBalance(numUid, updated);
+    
     const player = primaryRoom.connectedClients.get(String(tx.userId));
     if (player && player.ws.readyState === WebSocket.OPEN) {
       player.ws.send(JSON.stringify({
@@ -209,7 +210,7 @@ app.post('/api/admin/room/reset', (_req: Request, res: Response) => {
 const wss = new WebSocketServer({ server });
 
 wss.on('connection', (ws: WebSocket) => {
-  let authenticatedUserId: string | null = null;
+  let authenticatedUserId: number | null = null;
   (ws as any).isAlive = true;
 
   ws.on('pong', () => {
@@ -229,7 +230,7 @@ wss.on('connection', (ws: WebSocket) => {
       }
 
       if (type === 'AUTH') {
-        const userId = String(data?.userId || data?.id);
+        const userId = Number(data?.userId || data?.id);
         const username =
           data?.username ||
           data?.first_name ||

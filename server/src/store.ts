@@ -21,7 +21,7 @@ export interface StoredData {
   }>;
   transactions: Array<{
     id: string;
-    userId: number;
+    userId: string;
     username: string;
     type: 'DEPOSIT' | 'WITHDRAW';
     amount: number;
@@ -80,7 +80,7 @@ function readDb(): StoredData {
     const raw = fs.readFileSync(DB_FILE, 'utf8');
     return JSON.parse(raw) as StoredData;
   } catch (err) {
-    console.error('Failed reading DB file, fallback to defaults:', err);
+    console.error('DB read error:', err);
     return DEFAULT_DATA;
   }
 }
@@ -89,20 +89,24 @@ function writeDb(data: StoredData): void {
   try {
     fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
   } catch (err) {
-    console.error('Failed writing DB file:', err);
+    console.error('DB write error:', err);
   }
 }
 
 export const db = {
-  getBalance: (userId: number): number => {
+  getBalance: (userId: string | number): number => {
     const data = readDb();
-    return data.balances[String(userId)] ?? 0;
+    const key = String(userId);
+    return typeof data.balances[key] === 'number' ? data.balances[key] : 0;
   },
 
-  setBalance: (userId: number, amount: number): void => {
+  setBalance: (userId: string | number, amount: number): number => {
     const data = readDb();
-    data.balances[String(userId)] = Math.max(0, amount);
+    const key = String(userId);
+    const validAmount = Math.max(0, Number(amount) || 0);
+    data.balances[key] = validAmount;
     writeDb(data);
+    return validAmount;
   },
 
   getSettings: () => {
@@ -112,7 +116,10 @@ export const db = {
 
   saveSettings: (lobbyDuration: number, cardPrice: number) => {
     const data = readDb();
-    data.settings = { lobbyDuration, cardPrice };
+    data.settings = {
+      lobbyDuration: Math.max(5, Number(lobbyDuration) || 60),
+      cardPrice: Math.max(1, Number(cardPrice) || 10),
+    };
     writeDb(data);
     return data.settings;
   },
@@ -141,7 +148,7 @@ export const db = {
 
   updateTransactionStatus: (id: string, status: 'APPROVED' | 'REJECTED') => {
     const data = readDb();
-    const tx = data.transactions.find((t) => t.id === id);
+    const tx = data.transactions.find((t) => String(t.id) === String(id));
     if (tx) {
       tx.status = status;
       writeDb(data);
