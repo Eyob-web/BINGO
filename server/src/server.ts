@@ -82,7 +82,7 @@ app.post('/api/admin/payment-methods', (req: Request, res: Response) => {
 });
 
 app.put('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const { type, provider, accountNumber, accountName, instructions } = req.body;
   const accounts = db.getPaymentAccounts();
   const idx = accounts.findIndex((a) => a.id === id);
@@ -105,7 +105,7 @@ app.put('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
 });
 
 app.delete('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
-  const { id } = req.params;
+  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
   const accounts = db.getPaymentAccounts().filter((a) => a.id !== id);
   db.savePaymentAccounts(accounts);
   res.json({ success: true });
@@ -154,10 +154,11 @@ app.post('/api/wallet/withdraw', (req: Request, res: Response) => {
 });
 
 app.post('/api/admin/transactions/:id/:action', (req: Request, res: Response) => {
-  const { id, action } = req.params;
+  const id = String(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
+  const action = String(Array.isArray(req.params.action) ? req.params.action[0] : req.params.action);
   const targetStatus = action === 'approve' ? 'APPROVED' : 'REJECTED';
   const tx = db.updateTransactionStatus(id, targetStatus);
-
+  
   if (!tx) return res.status(404).json({ error: 'Transaction not found' });
 
   if (targetStatus === 'APPROVED') {
