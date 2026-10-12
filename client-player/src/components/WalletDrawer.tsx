@@ -1,399 +1,396 @@
-import React, { useState, useEffect } from 'react';
-import { X, Wallet, ArrowDownCircle, ArrowUpCircle, History, AlertCircle, CheckCircle2 } from 'lucide-react';
+// client-player/src/components/WalletDrawer.tsx
+import { useState, useEffect } from 'react';
+import { 
+  X, 
+  Wallet, 
+  ArrowDownLeft, 
+  ArrowUpRight, 
+  Copy, 
+  Check, 
+  Building, 
+  AlertCircle,
+  Clock
+} from 'lucide-react';
 
-interface PaymentMethod {
-  id: string;
-  name: string;
-  account_name: string;
-  account_number: string;
-  min_deposit: number;
-  max_deposit: number;
-  is_active: boolean;
-}
+const API_BASE =
+  typeof window !== 'undefined' &&
+  (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
+    ? 'http://localhost:4000'
+    : 'https://hagere-bingo-server.onrender.com';
 
-interface Transaction {
+interface PaymentAccount {
   id: string;
-  type: 'DEPOSIT' | 'WITHDRAWAL';
-  amount: number;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
-  created_at: string;
-  payment_method?: string;
+  type: 'DEPOSIT' | 'WITHDRAW';
+  provider: string;
+  accountNumber: string;
+  accountName: string;
+  instructions?: string;
+  isActive: boolean;
 }
 
 interface WalletDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   balance: number;
-  onDeposit: (amount: number, methodId: string, transactionId: string) => Promise<void> | void;
-  onWithdraw: (amount: number, methodId: string, accountDetails: string) => Promise<void> | void;
+  user?: { id: number; username?: string };
+  onRefreshBalance?: () => void;
 }
 
-export const WalletDrawer: React.FC<WalletDrawerProps> = ({
-  isOpen,
-  onClose,
-  balance,
-  onDeposit,
-  onWithdraw,
-}) => {
-  const [tab, setTab] = useState<'DEPOSIT' | 'WITHDRAW' | 'HISTORY'>('DEPOSIT');
-  const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>([]);
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
+export function WalletDrawer({ isOpen, onClose, balance, user, onRefreshBalance }: WalletDrawerProps) {
+  const [activeTab, setActiveTab] = useState<'DEPOSIT' | 'WITHDRAW'>('DEPOSIT');
+  const [paymentAccounts, setPaymentAccounts] = useState<PaymentAccount[]>([]);
   const [loading, setLoading] = useState(false);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  // Form states
-  const [selectedMethod, setSelectedMethod] = useState<string>('');
-  const [amount, setAmount] = useState<string>('');
-  const [transactionRef, setTransactionRef] = useState<string>('');
-  const [accountDetails, setAccountDetails] = useState<string>('');
-  const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  // Deposit Form
+  const [depositAmount, setDepositAmount] = useState('');
+  const [selectedDepositMethod, setSelectedDepositMethod] = useState('');
+  const [transactionRef, setTransactionRef] = useState('');
+  const [depositSubmitting, setDepositSubmitting] = useState(false);
+  const [depositSuccess, setDepositSuccess] = useState(false);
 
-  // Fetch real payment methods configured in admin
+  // Withdraw Form
+  const [withdrawAmount, setWithdrawAmount] = useState('');
+  const [selectedWithdrawMethod, setSelectedWithdrawMethod] = useState('');
+  const [accountDetails, setAccountDetails] = useState('');
+  const [withdrawSubmitting, setWithdrawSubmitting] = useState(false);
+  const [withdrawSuccess, setWithdrawSuccess] = useState(false);
+
   useEffect(() => {
-    if (!isOpen) return;
-    const fetchMethods = async () => {
-      try {
-        const res = await fetch(`http://${window.location.hostname}:4000/api/payment-methods`);
-        if (res.ok) {
-          const data = await res.json();
-          const active = data.filter((m: PaymentMethod) => m.is_active);
-          setPaymentMethods(active);
-          if (active.length > 0 && !selectedMethod) {
-            setSelectedMethod(active[0].id);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load payment methods:', err);
-      }
-    };
-    fetchMethods();
-  }, [isOpen, selectedMethod]);
-
-  // Fetch real transaction history
-  useEffect(() => {
-    if (!isOpen || tab !== 'HISTORY') return;
-    const fetchHistory = async () => {
+    if (isOpen) {
       setLoading(true);
-      try {
-        const res = await fetch(`http://${window.location.hostname}:4000/api/wallet/transactions`);
-        if (res.ok) {
-          const data = await res.json();
-          setTransactions(data || []);
-        }
-      } catch (err) {
-        console.error('Failed to load transaction history:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchHistory();
-  }, [isOpen, tab]);
+      fetch(`${API_BASE}/api/payment-methods`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data.accounts) {
+            setPaymentAccounts(data.accounts);
+            const dep = data.accounts.find((a: PaymentAccount) => a.type === 'DEPOSIT');
+            if (dep) setSelectedDepositMethod(dep.provider);
+            const wth = data.accounts.find((a: PaymentAccount) => a.type === 'WITHDRAW');
+            if (wth) setSelectedWithdrawMethod(wth.provider);
+          }
+        })
+        .catch((err) => console.error('Failed to load payment accounts:', err))
+        .finally(() => setLoading(false));
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
-  const currentMethodObj = paymentMethods.find((m) => m.id === selectedMethod);
+  const depositAccounts = paymentAccounts.filter((a) => a.type === 'DEPOSIT');
+  const withdrawAccounts = paymentAccounts.filter((a) => a.type === 'WITHDRAW');
+
+  const handleCopy = (text: string, id: string) => {
+    navigator.clipboard.writeText(text);
+    setCopiedId(id);
+    setTimeout(() => setCopiedId(null), 2000);
+  };
 
   const handleDepositSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStatusMessage(null);
-    const num = parseFloat(amount);
-    if (!num || num <= 0 || !selectedMethod || !transactionRef.trim()) {
-      setStatusMessage({ type: 'error', text: 'Please complete all required fields.' });
-      return;
-    }
+    if (!depositAmount || !transactionRef) return;
 
+    setDepositSubmitting(true);
     try {
-      setLoading(true);
-      await onDeposit(num, selectedMethod, transactionRef.trim());
-      setStatusMessage({ type: 'success', text: 'Deposit request submitted for review.' });
-      setAmount('');
-      setTransactionRef('');
-    } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err?.message || 'Deposit failed.' });
+      const res = await fetch(`${API_BASE}/api/wallet/deposit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user?.id || 9999,
+          username: user?.username || 'Player',
+          amount: Number(depositAmount),
+          paymentMethod: selectedDepositMethod,
+          transactionRef: transactionRef,
+        }),
+      });
+
+      if (res.ok) {
+        setDepositSuccess(true);
+        setDepositAmount('');
+        setTransactionRef('');
+        setTimeout(() => setDepositSuccess(false), 5000);
+      }
+    } catch (err) {
+      console.error('Failed to submit deposit claim:', err);
     } finally {
-      setLoading(false);
+      setDepositSubmitting(false);
     }
   };
 
   const handleWithdrawSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setStatusMessage(null);
-    const num = parseFloat(amount);
-    if (!num || num <= 0 || !selectedMethod || !accountDetails.trim()) {
-      setStatusMessage({ type: 'error', text: 'Please complete all required fields.' });
-      return;
-    }
-    if (num > balance) {
-      setStatusMessage({ type: 'error', text: 'Insufficient balance.' });
+    if (!withdrawAmount || !accountDetails) return;
+    if (Number(withdrawAmount) > balance) {
+      alert('Withdrawal amount cannot exceed your current balance.');
       return;
     }
 
+    setWithdrawSubmitting(true);
     try {
-      setLoading(true);
-      await onWithdraw(num, selectedMethod, accountDetails.trim());
-      setStatusMessage({ type: 'success', text: 'Withdrawal request submitted for review.' });
-      setAmount('');
-      setAccountDetails('');
-    } catch (err: any) {
-      setStatusMessage({ type: 'error', text: err?.message || 'Withdrawal failed.' });
+      const res = await fetch(`${API_BASE}/api/wallet/withdraw`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: user?.id || 9999,
+          username: user?.username || 'Player',
+          amount: Number(withdrawAmount),
+          paymentMethod: selectedWithdrawMethod,
+          accountDetails: accountDetails,
+        }),
+      });
+
+      if (res.ok) {
+        setWithdrawSuccess(true);
+        setWithdrawAmount('');
+        setAccountDetails('');
+        setTimeout(() => setWithdrawSuccess(false), 5000);
+        if (onRefreshBalance) onRefreshBalance();
+      }
+    } catch (err) {
+      console.error('Failed to submit withdrawal request:', err);
     } finally {
-      setLoading(false);
+      setWithdrawSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-sm p-0 sm:p-4">
-      <div className="w-full max-w-md bg-[#121824] border border-[#1E293B] rounded-t-3xl sm:rounded-3xl max-h-[90vh] flex flex-col overflow-hidden text-white shadow-2xl">
-        {/* Header */}
-        <div className="p-4 border-b border-[#1E293B] flex items-center justify-between">
-          <div className="flex items-center space-x-2">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex justify-end animate-in fade-in duration-200">
+      <div className="w-full max-w-md bg-[#0F141F] border-l border-[#1E293B] flex flex-col h-full shadow-2xl">
+        {/* DRAWER HEADER */}
+        <div className="p-4 bg-[#121824] border-b border-[#1E293B] flex items-center justify-between">
+          <div className="flex items-center space-x-2.5">
             <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500">
               <Wallet className="w-4 h-4" />
             </div>
             <div>
-              <h2 className="text-sm font-black">WALLET</h2>
-              <span className="text-[10px] text-gray-400">Authoritative Balance</span>
+              <h2 className="text-sm font-black text-white">GAME WALLET</h2>
+              <p className="text-[10px] text-gray-400 font-mono">Available: {Number(balance).toFixed(2)} ETB</p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-[#1E293B] flex items-center justify-center text-gray-400 hover:text-white"
+            className="p-1.5 rounded-lg bg-[#1E293B] hover:bg-[#2A374E] text-gray-400 hover:text-white transition"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Real Balance Section */}
-        <div className="p-4 pb-2">
-          <div className="p-4 rounded-2xl bg-[#0E131C] border border-[#1E293B] flex items-center justify-between">
-            <div>
-              <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-                Total Balance
-              </span>
-              <div className="text-2xl font-black font-mono text-emerald-400">
-                {balance.toFixed(2)} <span className="text-xs text-gray-400">ETB</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Tab Navigation */}
-        <div className="flex px-4 pt-2 border-b border-[#1E293B] space-x-4 text-xs font-bold">
+        {/* TABS */}
+        <div className="grid grid-cols-2 bg-[#0E131C] border-b border-[#1E293B] p-1.5 gap-1.5">
           <button
-            onClick={() => { setTab('DEPOSIT'); setStatusMessage(null); }}
-            className={`pb-2.5 flex items-center space-x-1.5 transition-colors border-b-2 ${
-              tab === 'DEPOSIT' ? 'border-amber-500 text-amber-400' : 'border-transparent text-gray-400 hover:text-white'
+            onClick={() => setActiveTab('DEPOSIT')}
+            className={`py-2 rounded-xl text-xs font-black flex items-center justify-center space-x-1.5 transition ${
+              activeTab === 'DEPOSIT'
+                ? 'bg-emerald-500 text-black shadow-md'
+                : 'text-gray-400 hover:text-white'
             }`}
           >
-            <ArrowDownCircle className="w-3.5 h-3.5" />
+            <ArrowDownLeft className="w-3.5 h-3.5" />
             <span>Deposit</span>
           </button>
           <button
-            onClick={() => { setTab('WITHDRAW'); setStatusMessage(null); }}
-            className={`pb-2.5 flex items-center space-x-1.5 transition-colors border-b-2 ${
-              tab === 'WITHDRAW' ? 'border-amber-500 text-amber-400' : 'border-transparent text-gray-400 hover:text-white'
+            onClick={() => setActiveTab('WITHDRAW')}
+            className={`py-2 rounded-xl text-xs font-black flex items-center justify-center space-x-1.5 transition ${
+              activeTab === 'WITHDRAW'
+                ? 'bg-amber-500 text-black shadow-md'
+                : 'text-gray-400 hover:text-white'
             }`}
           >
-            <ArrowUpCircle className="w-3.5 h-3.5" />
+            <ArrowUpRight className="w-3.5 h-3.5" />
             <span>Withdraw</span>
-          </button>
-          <button
-            onClick={() => { setTab('HISTORY'); setStatusMessage(null); }}
-            className={`pb-2.5 flex items-center space-x-1.5 transition-colors border-b-2 ${
-              tab === 'HISTORY' ? 'border-amber-500 text-amber-400' : 'border-transparent text-gray-400 hover:text-white'
-            }`}
-          >
-            <History className="w-3.5 h-3.5" />
-            <span>History</span>
           </button>
         </div>
 
-        {/* Content Area */}
-        <div className="p-4 overflow-y-auto flex-1 space-y-4">
-          {statusMessage && (
-            <div
-              className={`p-3 rounded-xl text-xs flex items-center space-x-2 ${
-                statusMessage.type === 'success'
-                  ? 'bg-emerald-500/10 border border-emerald-500/30 text-emerald-400'
-                  : 'bg-red-500/10 border border-red-500/30 text-red-400'
-              }`}
-            >
-              {statusMessage.type === 'success' ? (
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-              ) : (
-                <AlertCircle className="w-4 h-4 shrink-0" />
+        {/* DRAWER BODY */}
+        <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+          {/* DEPOSIT TAB */}
+          {activeTab === 'DEPOSIT' && (
+            <div className="space-y-4">
+              <div>
+                <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block mb-2">
+                  1. Send Money to Official Account
+                </span>
+                {loading ? (
+                  <p className="text-gray-500 py-3 text-center">Loading payment options...</p>
+                ) : (
+                  <div className="space-y-2">
+                    {depositAccounts.map((account) => (
+                      <div
+                        key={account.id}
+                        className="p-3 bg-[#121824] border border-[#1E293B] rounded-xl flex items-center justify-between"
+                      >
+                        <div>
+                          <p className="font-bold text-white flex items-center space-x-1.5">
+                            <Building className="w-3.5 h-3.5 text-amber-500" />
+                            <span>{account.provider}</span>
+                          </p>
+                          <p className="font-mono text-emerald-400 font-bold mt-0.5 text-sm">
+                            {account.accountNumber}
+                          </p>
+                          {account.accountName && (
+                            <p className="text-[10px] text-gray-400 mt-0.5">{account.accountName}</p>
+                          )}
+                        </div>
+                        <button
+                          onClick={() => handleCopy(account.accountNumber, account.id)}
+                          className="px-2.5 py-1.5 bg-[#1E293B] hover:bg-[#2A374E] text-gray-300 rounded-lg flex items-center space-x-1 font-bold transition active:scale-95"
+                        >
+                          {copiedId === account.id ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-400" />
+                              <span className="text-[10px] text-emerald-400">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              <span className="text-[10px]">Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {depositSuccess && (
+                <div className="p-3 bg-emerald-500/10 border border-emerald-500/30 rounded-xl flex items-center space-x-2 text-emerald-400">
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <p className="text-[11px]">Deposit submitted! Admin will verify and credit your balance shortly.</p>
+                </div>
               )}
-              <span>{statusMessage.text}</span>
+
+              {/* Deposit Confirmation Form */}
+              <form onSubmit={handleDepositSubmit} className="space-y-3 pt-2 border-t border-[#1E293B]">
+                <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">
+                  2. Confirm Your Transfer
+                </span>
+
+                <div>
+                  <label className="text-gray-400 font-bold block mb-1 text-[11px]">Payment Method Used</label>
+                  <select
+                    value={selectedDepositMethod}
+                    onChange={(e) => setSelectedDepositMethod(e.target.value)}
+                    className="w-full bg-[#0E131C] border border-[#222E44] rounded-xl px-3 py-2 text-white"
+                  >
+                    {depositAccounts.map((a) => (
+                      <option key={a.id} value={a.provider}>
+                        {a.provider} ({a.accountNumber})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="text-gray-400 font-bold block mb-1 text-[11px]">Amount Sent (ETB)</label>
+                  <input
+                    type="number"
+                    required
+                    placeholder="e.g. 50"
+                    value={depositAmount}
+                    onChange={(e) => setDepositAmount(e.target.value)}
+                    className="w-full bg-[#0E131C] border border-[#222E44] rounded-xl px-3 py-2 text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-gray-400 font-bold block mb-1 text-[11px]">Transaction Reference / Receipt ID</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. FT26081928"
+                    value={transactionRef}
+                    onChange={(e) => setTransactionRef(e.target.value)}
+                    className="w-full bg-[#0E131C] border border-[#222E44] rounded-xl px-3 py-2 text-white font-mono"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={depositSubmitting}
+                  className="w-full py-2.5 rounded-xl font-bold bg-emerald-500 hover:bg-emerald-600 text-black transition active:scale-95 shadow-lg shadow-emerald-500/20"
+                >
+                  {depositSubmitting ? 'Submitting...' : 'Submit Deposit for Verification'}
+                </button>
+              </form>
             </div>
           )}
 
-          {/* DEPOSIT FORM */}
-          {tab === 'DEPOSIT' && (
-            <form onSubmit={handleDepositSubmit} className="space-y-3.5">
-              <div>
-                <label className="text-[11px] font-bold text-gray-400 block mb-1">Payment Method</label>
-                <select
-                  value={selectedMethod}
-                  onChange={(e) => setSelectedMethod(e.target.value)}
-                  className="w-full p-2.5 rounded-xl bg-[#1E293B] border border-[#334155] text-xs text-white focus:outline-none focus:border-amber-500"
-                >
-                  {paymentMethods.length === 0 && <option value="">No active methods available</option>}
-                  {paymentMethods.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {currentMethodObj && (
-                <div className="p-3 rounded-xl bg-[#182132] border border-[#2A374E] text-[11px] space-y-1">
-                  <div className="text-gray-400">
-                    Account Name: <span className="text-white font-bold">{currentMethodObj.account_name}</span>
-                  </div>
-                  <div className="text-gray-400">
-                    Account / Till Number:{' '}
-                    <span className="text-amber-400 font-bold font-mono">{currentMethodObj.account_number}</span>
-                  </div>
-                  <div className="text-[10px] text-gray-500">
-                    Limits: {currentMethodObj.min_deposit} - {currentMethodObj.max_deposit} ETB
-                  </div>
+          {/* WITHDRAW TAB */}
+          {activeTab === 'WITHDRAW' && (
+            <div className="space-y-4">
+              {withdrawSuccess && (
+                <div className="p-3 bg-amber-500/10 border border-amber-500/30 rounded-xl flex items-center space-x-2 text-amber-400">
+                  <Clock className="w-4 h-4 shrink-0" />
+                  <p className="text-[11px]">Withdrawal requested! Payout will be sent by admin.</p>
                 </div>
               )}
 
-              <div>
-                <label className="text-[11px] font-bold text-gray-400 block mb-1">Amount (ETB)</label>
-                <input
-                  type="number"
-                  step="any"
-                  required
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="Enter amount"
-                  className="w-full p-2.5 rounded-xl bg-[#1E293B] border border-[#334155] text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-gray-400 block mb-1">Transaction Ref / SMS ID</label>
-                <input
-                  type="text"
-                  required
-                  value={transactionRef}
-                  onChange={(e) => setTransactionRef(e.target.value)}
-                  placeholder="e.g. TX123456"
-                  className="w-full p-2.5 rounded-xl bg-[#1E293B] border border-[#334155] text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 font-mono"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || paymentMethods.length === 0}
-                className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-amber-500/20"
-              >
-                {loading ? 'Submitting...' : 'Submit Deposit'}
-              </button>
-            </form>
-          )}
-
-          {/* WITHDRAW FORM */}
-          {tab === 'WITHDRAW' && (
-            <form onSubmit={handleWithdrawSubmit} className="space-y-3.5">
-              <div>
-                <label className="text-[11px] font-bold text-gray-400 block mb-1">Withdraw Via</label>
-                <select
-                  value={selectedMethod}
-                  onChange={(e) => setSelectedMethod(e.target.value)}
-                  className="w-full p-2.5 rounded-xl bg-[#1E293B] border border-[#334155] text-xs text-white focus:outline-none focus:border-amber-500"
-                >
-                  {paymentMethods.length === 0 && <option value="">No active methods available</option>}
-                  {paymentMethods.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-gray-400 block mb-1">Amount (ETB)</label>
-                <input
-                  type="number"
-                  step="any"
-                  required
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="Enter amount"
-                  className="w-full p-2.5 rounded-xl bg-[#1E293B] border border-[#334155] text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 font-mono"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-gray-400 block mb-1">
-                  Recipient Account Details (Phone / Account)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={accountDetails}
-                  onChange={(e) => setAccountDetails(e.target.value)}
-                  placeholder="Enter your phone or account number"
-                  className="w-full p-2.5 rounded-xl bg-[#1E293B] border border-[#334155] text-xs text-white placeholder-gray-500 focus:outline-none focus:border-amber-500 font-mono"
-                />
-              </div>
-
-              <button
-                type="submit"
-                disabled={loading || paymentMethods.length === 0}
-                className="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-black font-black text-xs uppercase tracking-wider transition-all shadow-lg shadow-emerald-500/20"
-              >
-                {loading ? 'Submitting...' : 'Submit Withdrawal'}
-              </button>
-            </form>
-          )}
-
-          {/* HISTORY VIEW */}
-          {tab === 'HISTORY' && (
-            <div className="space-y-2">
-              {transactions.length === 0 && !loading && (
-                <div className="py-8 text-center text-xs text-gray-500">No transactions recorded yet.</div>
-              )}
-              {transactions.map((tx) => (
-                <div
-                  key={tx.id}
-                  className="p-3 rounded-xl bg-[#182132] border border-[#222E44] flex items-center justify-between text-xs"
-                >
-                  <div>
-                    <div className="font-bold text-white">{tx.type}</div>
-                    <div className="text-[10px] text-gray-400">
-                      {new Date(tx.created_at).toLocaleDateString()} {new Date(tx.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <div className={`font-mono font-bold ${tx.type === 'DEPOSIT' ? 'text-emerald-400' : 'text-amber-400'}`}>
-                      {tx.type === 'DEPOSIT' ? '+' : '-'}{tx.amount.toFixed(2)} ETB
-                    </div>
-                    <span
-                      className={`text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded ${
-                        tx.status === 'APPROVED'
-                          ? 'bg-emerald-500/10 text-emerald-400'
-                          : tx.status === 'REJECTED'
-                          ? 'bg-red-500/10 text-red-400'
-                          : 'bg-amber-500/10 text-amber-400'
-                      }`}
-                    >
-                      {tx.status}
-                    </span>
-                  </div>
+              <form onSubmit={handleWithdrawSubmit} className="space-y-3">
+                <div>
+                  <label className="text-gray-400 font-bold block mb-1 text-[11px]">Payout Method</label>
+                  <select
+                    value={selectedWithdrawMethod}
+                    onChange={(e) => setSelectedWithdrawMethod(e.target.value)}
+                    className="w-full bg-[#0E131C] border border-[#222E44] rounded-xl px-3 py-2 text-white"
+                  >
+                    {withdrawAccounts.map((a) => (
+                      <option key={a.id} value={a.provider}>
+                        {a.provider}
+                      </option>
+                    ))}
+                    {withdrawAccounts.length === 0 && (
+                      <>
+                        <option value="Telebirr">Telebirr</option>
+                        <option value="CBE Birr">CBE Birr</option>
+                        <option value="Commercial Bank of Ethiopia">CBE Account</option>
+                      </>
+                    )}
+                  </select>
                 </div>
-              ))}
+
+                <div>
+                  <label className="text-gray-400 font-bold block mb-1 text-[11px]">Amount to Withdraw (ETB)</label>
+                  <input
+                    type="number"
+                    required
+                    max={balance}
+                    placeholder={`Max: ${balance.toFixed(2)}`}
+                    value={withdrawAmount}
+                    onChange={(e) => setWithdrawAmount(e.target.value)}
+                    className="w-full bg-[#0E131C] border border-[#222E44] rounded-xl px-3 py-2 text-white font-mono"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-gray-400 font-bold block mb-1 text-[11px]">Your Phone Number / Bank Account</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. 0911223344 or 100012345678"
+                    value={accountDetails}
+                    onChange={(e) => setAccountDetails(e.target.value)}
+                    className="w-full bg-[#0E131C] border border-[#222E44] rounded-xl px-3 py-2 text-white font-mono"
+                  />
+                </div>
+
+                <div className="p-3 bg-[#121824] rounded-xl border border-[#1E293B] flex items-center space-x-2 text-gray-400 text-[10px]">
+                  <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                  <span>Withdrawals are processed directly by our cashier to your mobile wallet or bank account.</span>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={withdrawSubmitting || balance <= 0}
+                  className="w-full py-2.5 rounded-xl font-bold bg-amber-500 hover:bg-amber-600 text-black transition active:scale-95 shadow-lg shadow-amber-500/20 disabled:opacity-50"
+                >
+                  {withdrawSubmitting ? 'Requesting...' : 'Request Cashout'}
+                </button>
+              </form>
             </div>
           )}
         </div>
       </div>
     </div>
   );
-};
-const API_BASE =
-typeof window !== 'undefined' && window.location.hostname === 'localhost'
-  ? 'http://localhost:4000'
-  : (import.meta.env.VITE_API_URL || 'https://hagere-bingo-server.onrender.com');
+}

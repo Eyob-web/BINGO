@@ -1,80 +1,71 @@
 // client-player/src/services/socket.ts
+export type MessageHandler = (data: any) => void;
 
-type MessageHandler = (data: any) => void;
-
-class WebSocketManager {
+class SocketManager {
   private socket: WebSocket | null = null;
   private listeners: Map<string, Set<MessageHandler>> = new Map();
-  private reconnectTimer: any = null;
-  private currentToken: string | null = null;
+  private reconnectTimeout: any = null;
+  private token: string | null = null;
 
-  private cleanUrl(rawUrl: string): string {
-    // Strip markdown formatting if accidentally pasted
-    let url = rawUrl.replace(/\[\vert{}\]|\(https?:\/\/[^\)]+\)/g, '').trim();
-    if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
-      url = 'wss://hagere-bingo-server.onrender.com/ws';
-    }
-    return url;
+  private getSocketUrl(): string {
+    const isLocal =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+
+    return isLocal
+      ? 'ws://localhost:4000'
+      : 'wss://hagere-bingo-server.onrender.com';
   }
 
-  public connect(token: string) {
-    this.currentToken = token;
+  public connect(tokenOrUser: any) {
+    this.token = typeof tokenOrUser === 'string' ? tokenOrUser : JSON.stringify(tokenOrUser);
 
     if (this.socket && (this.socket.readyState === WebSocket.OPEN || this.socket.readyState === WebSocket.CONNECTING)) {
       return;
     }
 
-    const rawEnv = import.meta.env.VITE_WS_URL || 'wss://hagere-bingo-server.onrender.com/ws';
-    const baseUrl = this.cleanUrl(rawEnv);
-    const finalUrl = `${baseUrl}?token=${encodeURIComponent(token)}`;
+    const url = this.getSocketUrl();
+    this.socket = new WebSocket(url);
 
-    console.log('🔌 Connecting WebSocket to:', baseUrl);
-
-    try {
-      this.socket = new WebSocket(finalUrl);
-
-      this.socket.onopen = () => {
-        console.log('✅ WebSocket Connected Successfully!');
-        if (this.reconnectTimer) {
-          clearTimeout(this.reconnectTimer);
-          this.reconnectTimer = null;
+    this.socket.onopen = () => {
+      console.log('Connected to Bingo WebSocket server:', url);
+      let authPayload: any = { userId: Math.floor(Math.random() * 89999 + 10000) };
+      try {
+        if (this.token) {
+          authPayload = JSON.parse(this.token);
         }
-      };
-
-      this.socket.onmessage = (event) => {
-        try {
-          const payload = JSON.parse(event.data);
-          const handlers = this.listeners.get(payload.type);
-          if (handlers) {
-            handlers.forEach((h) => h(payload.data));
-          }
-        } catch (err) {
-          console.error('Error parsing WebSocket message:', err);
-        }
-      };
-
-      this.socket.onclose = () => {
-        console.warn('⚠️ WebSocket disconnected. Reconnecting in 3s...');
-        this.scheduleReconnect();
-      };
-
-      this.socket.onerror = (err) => {
-        console.error('❌ WebSocket error:', err);
-      };
-    } catch (err) {
-      console.error('Failed to initialize WebSocket:', err);
-      this.scheduleReconnect();
-    }
-  }
-
-  private scheduleReconnect() {
-    if (this.reconnectTimer) return;
-    this.reconnectTimer = setTimeout(() => {
-      this.reconnectTimer = null;
-      if (this.currentToken) {
-        this.connect(this.currentToken);
+      } catch {
+        authPayload = { userId: this.token };
       }
-    }, 3000);
+
+      this.send('AUTH', authPayload);
+    };
+
+    this.socket.onmessage = (event) => {
+      try {
+        const parsed = JSON.parse(event.data);
+        const { type, data } = parsed;
+        const handlers = this.listeners.get(type);
+        if (handlers) {
+          handlers.forEach((handler) => handler(data));
+        }
+      } catch (err) {
+        console.error('Socket message parse error:', err);
+      }
+    };
+
+    this.socket.onclose = () => {
+      console.warn('Socket closed. Reconnecting in 3s...');
+      if (this.reconnectTimeout) clearTimeout(this.reconnectTimeout);
+      this.reconnectTimeout = setTimeout(() => {
+        if (this.token) this.connect(this.token);
+      }, 3000);
+    };
+
+    this.socket.onerror = (err) => {
+      console.error('Socket connection error:', err);
+      this.socket?.close();
+    };
   }
 
   public send(type: string, data: any = {}) {
@@ -98,4 +89,4 @@ class WebSocketManager {
   }
 }
 
-export const wsManager = new WebSocketManager();
+export const wsManager = new SocketManager();
