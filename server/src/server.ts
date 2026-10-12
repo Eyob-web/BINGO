@@ -93,3 +93,80 @@ server.listen(port, () => {
   console.log(`🚀 Hagere Bingo Server running on http://0.0.0.0:${port}`);
   console.log(`⚡ WebSocket endpoint ready at ws://0.0.0.0:${port}/ws`);
 });
+
+// Payment Methods Store (Admin can add/edit, players fetch this)
+export interface PaymentAccount {
+  id: string;
+  type: 'DEPOSIT' | 'WITHDRAW';
+  provider: string; // e.g. Telebirr, CBE, CBE Birr, BOA
+  accountNumber: string;
+  accountName: string;
+  instructions?: string;
+  isActive: boolean;
+}
+
+export let paymentAccounts: PaymentAccount[] = [
+  {
+    id: '1',
+    type: 'DEPOSIT',
+    provider: 'Telebirr',
+    accountNumber: '0911000000',
+    accountName: 'Gojjo Entertainment',
+    instructions: 'Send money and copy the transaction ID into the app',
+    isActive: true,
+  },
+  {
+    id: '2',
+    type: 'DEPOSIT',
+    provider: 'Commercial Bank of Ethiopia (CBE)',
+    accountNumber: '1000123456789',
+    accountName: 'Gojjo Entertainment',
+    instructions: 'Transfer and enter your CBE reference number',
+    isActive: true,
+  },
+];
+
+// 1. Live Stats: Reads directly from active WebSocket room
+app.get('/api/admin/stats', (req, res) => {
+  const activeCount = primaryRoom.connectedClients.size;
+  res.json({
+    activePlayers: activeCount,
+    totalPool: primaryRoom.totalPool,
+    currentRound: primaryRoom.status,
+    totalDepositsToday: 0,
+    totalWithdrawalsToday: 0,
+  });
+});
+
+// 2. Fetch Payment Methods (used by both Admin and Client-Player)
+app.get('/api/payment-methods', (req, res) => {
+  res.json({ accounts: paymentAccounts });
+});
+
+// 3. Admin: Add New Payment Method / Account
+app.post('/api/admin/payment-methods', (req, res) => {
+  const { type, provider, accountNumber, accountName, instructions } = req.body;
+  if (!provider || !accountNumber) {
+    return res.status(400).json({ error: 'Provider and Account Number are required' });
+  }
+
+  const newAccount: PaymentAccount = {
+    id: Date.now().toString(),
+    type: type || 'DEPOSIT',
+    provider,
+    accountNumber,
+    accountName: accountName || '',
+    instructions: instructions || '',
+    isActive: true,
+  };
+
+  paymentAccounts.push(newAccount);
+  res.status(201).json({ success: true, account: newAccount });
+});
+
+// 4. Admin: Toggle or Delete Payment Method
+app.delete('/api/admin/payment-methods/:id', (req, res) => {
+  const { id } = req.params;
+  paymentAccounts = paymentAccounts.filter((a) => a.id !== id);
+  res.json({ success: true });
+});
