@@ -89,26 +89,18 @@ export default function AdminApp() {
   }, []);
 
   const handleSaveSettings = async () => {
-    setSettingsSaving(true);
-    setSettingsStatus(null);
     try {
-      const res = await fetch(`${API_BASE}/api/admin/config`, {
+      await fetch(`${API_BASE}/api/admin/config`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          lobbyDuration: Number(lobbyDuration),
-          cardPrice: Number(stakePerCard),
+          lobbyDuration: Number(lobbyDuration), // Variable names from your original state
+          cardPrice: Number(stakePerCard)       // Ensure these match your state variables!
         }),
       });
-      if (res.ok) {
-        setSettingsStatus('Settings applied successfully!');
-        setTimeout(() => setSettingsStatus(null), 3000);
-      }
-    } catch (e) {
-      setSettingsStatus('Error updating settings');
-    } finally {
-      setSettingsSaving(false);
-      loadData();
+      alert('Settings Updated Successfully');
+    } catch (err) {
+      console.error(err);
     }
   };
 

@@ -64,54 +64,34 @@ export default function App() {
       };
 
       ws.onmessage = (event) => {
-        try {
-          const { type, data } = JSON.parse(event.data);
-
-          if (type === 'ROOM_STATE') {
-            setGameStatus(data.status);
-            setLobbyTime(data.remainingTime);
-            setCardPrice(data.cardPrice);
-            setTotalPot(data.totalPool);
-            setSelectedCards(data.selectedCards || []);
-            setBalance(data.balance ?? 0);
-          }
-
-          if (type === 'ROOM_CONFIG_UPDATED') {
-            setCardPrice(data.cardPrice);
-            setLobbyTime(data.remainingTime);
-          }
-
-          if (type === 'TIMER_TICK') {
-            setLobbyTime(data.remainingTime);
-            setGameStatus(data.status);
-          }
-
-          if (type === 'CARD_SELECTION_UPDATED') {
-            setSelectedCards(data.selectedCards || []);
-            setBalance(data.balance);
-            setTotalPot(data.totalPool);
-          }
-
-          if (type === 'POOL_UPDATED') {
-            setTotalPot(data.totalPool);
-          }
-
-          if (type === 'BALANCE_UPDATED') {
-            setBalance(data.balance);
-          }
-
-          if (type === 'ROOM_RESET') {
-            setSelectedCards([]);
-            setGameStatus('LOBBY');
-            setLobbyTime(data.remainingTime);
-            setCardPrice(data.cardPrice);
-          }
-
-          if (type === 'ERROR') {
-            alert(data.message || 'Action error');
-          }
-        } catch (e) {
-          console.error('Socket message parse error:', e);
+        const { type, data } = JSON.parse(event.data);
+      
+        if (type === 'ROOM_STATE') {
+          // Update your states based on your original variable names
+          setLobbyTime(data.remainingTime);
+          setCardPrice(data.cardPrice);
+          setTotalPot(data.totalPool);
+          setSelectedCards(data.selectedCards || []);
+          setBalance(data.balance || 0);
+        }
+      
+        if (type === 'ROOM_CONFIG_UPDATED') {
+          setCardPrice(data.cardPrice);
+          setLobbyTime(data.remainingTime);
+        }
+      
+        if (type === 'CARD_SELECTION_UPDATED') {
+          setSelectedCards(data.selectedCards);
+          setBalance(data.balance);
+          setTotalPot(data.totalPool);
+        }
+      
+        if (type === 'TIMER_TICK') {
+          setLobbyTime(data.remainingTime);
+        }
+      
+        if (type === 'ERROR') {
+          alert(data.message); // Shows "Insufficient balance" etc.
         }
       };
 
