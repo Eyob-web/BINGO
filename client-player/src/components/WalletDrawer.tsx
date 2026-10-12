@@ -18,7 +18,7 @@ const API_BASE =
     ? 'http://localhost:4000'
     : 'https://hagere-bingo-server.onrender.com';
 
-interface PaymentAccount {
+export interface PaymentAccount {
   id: string;
   type: 'DEPOSIT' | 'WITHDRAW';
   provider: string;
@@ -28,15 +28,23 @@ interface PaymentAccount {
   isActive: boolean;
 }
 
-interface WalletDrawerProps {
+export interface WalletDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   balance: number;
   user?: { id: number; username?: string };
   onRefreshBalance?: () => void;
+  onDeposit?: (amount: number, methodId: string, transactionId: string) => Promise<void>;
+  onWithdraw?: (amount: number, methodId: string, accountDetails: string) => Promise<void>;
 }
 
-export function WalletDrawer({ isOpen, onClose, balance, user, onRefreshBalance }: WalletDrawerProps) {
+export function WalletDrawer({
+  isOpen,
+  onClose,
+  balance,
+  onDeposit,
+  onWithdraw,
+}: WalletDrawerProps) {
   const [activeTab, setActiveTab] = useState<'DEPOSIT' | 'WITHDRAW'>('DEPOSIT');
   const [paymentAccounts, setPaymentAccounts] = useState<PaymentAccount[]>([]);
   const [loading, setLoading] = useState(false);
@@ -92,24 +100,13 @@ export function WalletDrawer({ isOpen, onClose, balance, user, onRefreshBalance 
 
     setDepositSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE}/api/wallet/deposit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id || 9999,
-          username: user?.username || 'Player',
-          amount: Number(depositAmount),
-          paymentMethod: selectedDepositMethod,
-          transactionRef: transactionRef,
-        }),
-      });
-
-      if (res.ok) {
-        setDepositSuccess(true);
-        setDepositAmount('');
-        setTransactionRef('');
-        setTimeout(() => setDepositSuccess(false), 5000);
+      if (onDeposit) {
+        await onDeposit(Number(depositAmount), selectedDepositMethod || 'Telebirr', transactionRef);
       }
+      setDepositSuccess(true);
+      setDepositAmount('');
+      setTransactionRef('');
+      setTimeout(() => setDepositSuccess(false), 5000);
     } catch (err) {
       console.error('Failed to submit deposit claim:', err);
     } finally {
@@ -127,25 +124,13 @@ export function WalletDrawer({ isOpen, onClose, balance, user, onRefreshBalance 
 
     setWithdrawSubmitting(true);
     try {
-      const res = await fetch(`${API_BASE}/api/wallet/withdraw`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId: user?.id || 9999,
-          username: user?.username || 'Player',
-          amount: Number(withdrawAmount),
-          paymentMethod: selectedWithdrawMethod,
-          accountDetails: accountDetails,
-        }),
-      });
-
-      if (res.ok) {
-        setWithdrawSuccess(true);
-        setWithdrawAmount('');
-        setAccountDetails('');
-        setTimeout(() => setWithdrawSuccess(false), 5000);
-        if (onRefreshBalance) onRefreshBalance();
+      if (onWithdraw) {
+        await onWithdraw(Number(withdrawAmount), selectedWithdrawMethod || 'Telebirr', accountDetails);
       }
+      setWithdrawSuccess(true);
+      setWithdrawAmount('');
+      setAccountDetails('');
+      setTimeout(() => setWithdrawSuccess(false), 5000);
     } catch (err) {
       console.error('Failed to submit withdrawal request:', err);
     } finally {
@@ -154,9 +139,9 @@ export function WalletDrawer({ isOpen, onClose, balance, user, onRefreshBalance 
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex justify-end animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex justify-end">
       <div className="w-full max-w-md bg-[#0F141F] border-l border-[#1E293B] flex flex-col h-full shadow-2xl">
-        {/* DRAWER HEADER */}
+        {/* HEADER */}
         <div className="p-4 bg-[#121824] border-b border-[#1E293B] flex items-center justify-between">
           <div className="flex items-center space-x-2.5">
             <div className="w-8 h-8 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500">
@@ -201,9 +186,8 @@ export function WalletDrawer({ isOpen, onClose, balance, user, onRefreshBalance 
           </button>
         </div>
 
-        {/* DRAWER BODY */}
+        {/* BODY */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-          {/* DEPOSIT TAB */}
           {activeTab === 'DEPOSIT' && (
             <div className="space-y-4">
               <div>
@@ -260,7 +244,6 @@ export function WalletDrawer({ isOpen, onClose, balance, user, onRefreshBalance 
                 </div>
               )}
 
-              {/* Deposit Confirmation Form */}
               <form onSubmit={handleDepositSubmit} className="space-y-3 pt-2 border-t border-[#1E293B]">
                 <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider block">
                   2. Confirm Your Transfer
@@ -316,7 +299,6 @@ export function WalletDrawer({ isOpen, onClose, balance, user, onRefreshBalance 
             </div>
           )}
 
-          {/* WITHDRAW TAB */}
           {activeTab === 'WITHDRAW' && (
             <div className="space-y-4">
               {withdrawSuccess && (
