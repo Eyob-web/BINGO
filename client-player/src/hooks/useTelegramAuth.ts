@@ -27,40 +27,40 @@ interface LoginResponse {
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
+
+
 export function useTelegramAuth() {
-  const [user, setUser] = useState<TelegramUser | null>(null);
+  const [user, setUser] = useState<{ id: number; username?: string } | null>(null);
   const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function authenticate() {
-      const tg = (window as TelegramWindow).Telegram?.WebApp;
-      if (tg?.initData && tg.initDataUnsafe?.user) {
-        try {
-          const response = await fetch(`${API_BASE_URL}/api/auth/telegram`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ initData: tg.initData }),
-          });
-          if (!response.ok) throw new Error('Telegram authentication failed');
-          const session = (await response.json()) as LoginResponse;
-          if (!cancelled) {
-            setUser({
-              id: session.user.id,
-              username: session.user.username || `tg_user_${session.user.id}`,
-              first_name: session.user.firstName,
-            });
-            setToken(session.token);
-            setLoading(false);
-          }
-        } catch (error) {
-          console.error('Telegram authentication failed:', error);
-          if (!cancelled) setLoading(false);
-        }
-        return;
+    try {
+      const tg = (window as any).Telegram?.WebApp;
+      if (tg?.initDataUnsafe?.user) {
+        const tgUser = tg.initDataUnsafe.user;
+        setUser({
+          id: tgUser.id,
+          username: tgUser.username || tgUser.first_name || `Player_${tgUser.id}`,
+        });
+        setToken(tg.initData || JSON.stringify({ userId: tgUser.id }));
+      } else {
+        // Fallback for desktop / standard browser testing
+        const fallbackId = 100001;
+        setUser({ id: fallbackId, username: 'Player_Demo' });
+        setToken(JSON.stringify({ userId: fallbackId }));
       }
+    } catch (err) {
+      console.error('Telegram auth parse error:', err);
+      setUser({ id: 100001, username: 'Player_Fallback' });
+      setToken('100001');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  return { user, token, loading };
+}
 
       const savedUser = localStorage.getItem('bingo_dev_user');
       const savedToken = localStorage.getItem('bingo_dev_token');
