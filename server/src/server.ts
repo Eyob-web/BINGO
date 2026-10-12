@@ -1,4 +1,3 @@
-// server/src/server.ts
 import http from 'http';
 import express, { Request, Response } from 'express';
 import cors from 'cors';
@@ -26,10 +25,27 @@ app.get('/api/admin/config', (_req: Request, res: Response) => {
 
 app.post('/api/admin/config', (req: Request, res: Response) => {
   const { lobbyDuration, cardPrice } = req.body;
-  primaryRoom.updateConfig({
-    lobbyDuration: lobbyDuration !== undefined ? Number(lobbyDuration) : undefined,
-    cardPrice: cardPrice !== undefined ? Number(cardPrice) : undefined,
+  if (lobbyDuration !== undefined && !isNaN(Number(lobbyDuration))) {
+    primaryRoom.lobbyDuration = Number(lobbyDuration);
+    if (primaryRoom.status === 'LOBBY') {
+      primaryRoom.remainingTime = Number(lobbyDuration);
+    }
+  }
+  if (cardPrice !== undefined && !isNaN(Number(cardPrice))) {
+    primaryRoom.cardPrice = Number(cardPrice);
+  }
+
+  db.saveSettings(primaryRoom.lobbyDuration, primaryRoom.cardPrice);
+
+  primaryRoom.broadcast({
+    type: 'ROOM_CONFIG_UPDATED',
+    data: {
+      cardPrice: primaryRoom.cardPrice,
+      lobbyDuration: primaryRoom.lobbyDuration,
+      remainingTime: primaryRoom.remainingTime,
+    },
   });
+
   res.json({
     success: true,
     lobbyDuration: primaryRoom.lobbyDuration,
@@ -82,10 +98,11 @@ app.post('/api/admin/payment-methods', (req: Request, res: Response) => {
 });
 
 app.put('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
-  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
+  const rawId = req.params.id;
+  const id = String(Array.isArray(rawId) ? rawId[0] : rawId);
   const { type, provider, accountNumber, accountName, instructions } = req.body;
   const accounts = db.getPaymentAccounts();
-  const idx = accounts.findIndex((a) => a.id === id);
+  const idx = accounts.findIndex((a) => String(a.id) === id);
 
   if (idx === -1) {
     return res.status(404).json({ error: 'Account not found' });
@@ -105,8 +122,9 @@ app.put('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
 });
 
 app.delete('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
-  const id = Array.isArray(req.params.id) ? req.params.id[0] : req.params.id;
-  const accounts = db.getPaymentAccounts().filter((a) => a.id !== id);
+  const rawId = req.params.id;
+  const id = String(Array.isArray(rawId) ? rawId[0] : rawId);
+  const accounts = db.getPaymentAccounts().filter((a) => String(a.id) !== id);
   db.savePaymentAccounts(accounts);
   res.json({ success: true });
 });
@@ -119,10 +137,10 @@ app.get('/api/admin/transactions/pending', (_req: Request, res: Response) => {
 
 app.post('/api/wallet/deposit', (req: Request, res: Response) => {
   const { userId, username, amount, paymentMethod, transactionRef } = req.body;
-  const cleanUsername = username && username.trim() !== '' ? username : `Player_${userId}`;
+  const cleanUsername = username && String(username).trim() !== '' ? String(username) : ('Player_' + userId);
   const tx = {
     id: Date.now().toString(),
-    userId: Number(userId),
+    userId: String(userId),
     username: cleanUsername,
     type: 'DEPOSIT' as const,
     amount: Number(amount),
@@ -137,10 +155,10 @@ app.post('/api/wallet/deposit', (req: Request, res: Response) => {
 
 app.post('/api/wallet/withdraw', (req: Request, res: Response) => {
   const { userId, username, amount, paymentMethod, accountDetails } = req.body;
-  const cleanUsername = username && username.trim() !== '' ? username : `Player_${userId}`;
+  const cleanUsername = username && String(username).trim() !== '' ? String(username) : ('Player_' + userId);
   const tx = {
     id: Date.now().toString(),
-    userId: Number(userId),
+    userId: String(userId),
     username: cleanUsername,
     type: 'WITHDRAW' as const,
     amount: Number(amount),
@@ -154,11 +172,14 @@ app.post('/api/wallet/withdraw', (req: Request, res: Response) => {
 });
 
 app.post('/api/admin/transactions/:id/:action', (req: Request, res: Response) => {
-  const id = String(Array.isArray(req.params.id) ? req.params.id[0] : req.params.id);
-  const action = String(Array.isArray(req.params.action) ? req.params.action[0] : req.params.action);
+  const rawId = req.params.id;
+  const rawAction = req.params.action;
+  const id = String(Array.isArray(rawId) ? rawId[0] : rawId);
+  const action = String(Array.isArray(rawAction) ? rawAction[0] : rawAction);
+
   const targetStatus = action === 'approve' ? 'APPROVED' : 'REJECTED';
   const tx = db.updateTransactionStatus(id, targetStatus);
-  
+
   if (!tx) return res.status(404).json({ error: 'Transaction not found' });
 
   if (targetStatus === 'APPROVED') {
@@ -166,12 +187,12 @@ app.post('/api/admin/transactions/:id/:action', (req: Request, res: Response) =>
     const updated = tx.type === 'DEPOSIT' ? cur + tx.amount : Math.max(0, cur - tx.amount);
     db.setBalance(tx.userId, updated);
 
-    const player = primaryRoom.connectedClients.get(tx.userId);
-    if (player) {
-      player.balance = updated;
-      if (player.ws.readyState === WebSocket.OPEN) {
-        player.ws.send(JSON.stringify({ type: 'BALANCE_UPDATED', data: { balance: updated } }));
-      }
+    const player = primaryRoom.connectedClients.get(String(tx.userId));
+    if (player && player.ws.readyState === WebSocket.OPEN) {
+      player.ws.send(JSON.stringify({
+        type: 'BALANCE_UPDATED',
+        data: { balance: updated },
+      }));
     }
     primaryRoom.broadcastPlayerList();
   }
@@ -184,11 +205,11 @@ app.post('/api/admin/room/reset', (_req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-// --- WEBSOCKET WITH HEARTBEAT (PREVENTS FROZEN TIMERS) ---
+// --- WEBSOCKET WITH HEARTBEAT ---
 const wss = new WebSocketServer({ server });
 
 wss.on('connection', (ws: WebSocket) => {
-  let authenticatedUserId: number | null = null;
+  let authenticatedUserId: string | null = null;
   (ws as any).isAlive = true;
 
   ws.on('pong', () => {
@@ -208,22 +229,22 @@ wss.on('connection', (ws: WebSocket) => {
       }
 
       if (type === 'AUTH') {
-        const userId = Number(data?.userId || data?.id);
+        const userId = String(data?.userId || data?.id);
         const username =
           data?.username ||
           data?.first_name ||
           data?.user?.username ||
           data?.user?.first_name ||
-          `Player_${userId}`;
+          ('Player_' + userId);
 
         authenticatedUserId = userId;
         primaryRoom.handlePlayerJoin(userId, username, ws);
       }
 
-      if (type === 'SELECT_CARD' && authenticatedUserId) {
+      if (type === 'SELECT_CARD' && authenticatedUserId !== null) {
         const cardId = Number(data?.cardId);
         const result = primaryRoom.handleSelectCard(authenticatedUserId, cardId);
-        if (!result.success) {
+        if (!result.success && ws.readyState === WebSocket.OPEN) {
           ws.send(JSON.stringify({ type: 'ERROR', data: { message: result.error } }));
         }
       }
@@ -233,13 +254,12 @@ wss.on('connection', (ws: WebSocket) => {
   });
 
   ws.on('close', () => {
-    if (authenticatedUserId) {
+    if (authenticatedUserId !== null) {
       primaryRoom.removePlayer(authenticatedUserId);
     }
   });
 });
 
-// Heartbeat ping every 15s to keep connections alive on Render & Telegram
 setInterval(() => {
   wss.clients.forEach((ws) => {
     if ((ws as any).isAlive === false) return ws.terminate();
@@ -250,5 +270,5 @@ setInterval(() => {
 
 const PORT = Number(process.env.PORT) || 4000;
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Bingo Server running on port ${PORT}`);
+  console.log('Server running on port ' + PORT);
 });
