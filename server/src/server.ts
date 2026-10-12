@@ -8,18 +8,11 @@ import { BingoRoom } from './engine/BingoRoom';
 const app = express();
 const server = http.createServer(app);
 
-// 1. CORS: Allow all Vercel origins and localhost
-app.use(cors({
-  origin: '*',
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization']
-}));
+app.use(cors({ origin: '*', methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'] }));
 app.use(express.json());
 
-// 2. Room Engine Setup
 export const primaryRoom = new BingoRoom('room_1');
 
-// 3. Payment Accounts Store (configured by Admin, read by Player)
 export interface PaymentAccount {
   id: string;
   type: 'DEPOSIT' | 'WITHDRAW';
@@ -50,93 +43,116 @@ export let paymentAccounts: PaymentAccount[] = [
     provider: 'Telebirr',
     accountNumber: '0911000000',
     accountName: 'Gojjo Entertainment',
-    instructions: 'Transfer the amount and paste your transaction reference code.',
+    instructions: 'Send money and paste reference receipt ID.',
     isActive: true,
   },
   {
     id: '2',
     type: 'DEPOSIT',
-    provider: 'Commercial Bank of Ethiopia (CBE)',
+    provider: 'CBE Birr / CBE Account',
     accountNumber: '1000123456789',
     accountName: 'Gojjo Entertainment',
-    instructions: 'Send via CBE Birr or Mobile Banking and provide receipt number.',
+    instructions: 'Send via mobile banking and paste transfer ref.',
     isActive: true,
   },
   {
     id: '3',
     type: 'WITHDRAW',
     provider: 'Telebirr',
-    accountNumber: '',
-    accountName: '',
-    instructions: 'Enter your registered Telebirr mobile number.',
+    accountNumber: 'Cashier Phone',
+    accountName: 'Gojjo Payout',
+    instructions: 'Enter your 10-digit Telebirr registered phone number.',
     isActive: true,
   },
-  {
-    id: '4',
-    type: 'WITHDRAW',
-    provider: 'CBE Birr / CBE Account',
-    accountNumber: '',
-    accountName: '',
-    instructions: 'Enter your 13-digit CBE account number and full name.',
-    isActive: true,
-  }
 ];
 
 export let pendingTransactions: TransactionRecord[] = [];
 export const userBalances: Map<number, number> = new Map();
 
-// 4. API Endpoints
-
-// Health Check
-app.get('/api/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', time: new Date().toISOString() });
+// --- GAME SETTINGS CONFIGURATION ---
+app.get('/api/admin/config', (_req: Request, res: Response) => {
+  res.json({
+    lobbyDuration: primaryRoom.lobbyDuration,
+    cardPrice: primaryRoom.cardPrice,
+    status: primaryRoom.status,
+    remainingTime: primaryRoom.remainingTime,
+  });
 });
 
-// Admin Stats: Connects directly to the live WebSocket client count
+app.post('/api/admin/config', (req: Request, res: Response) => {
+  const { lobbyDuration, cardPrice } = req.body;
+  primaryRoom.updateConfig({
+    lobbyDuration: lobbyDuration !== undefined ? Number(lobbyDuration) : undefined,
+    cardPrice: cardPrice !== undefined ? Number(cardPrice) : undefined,
+  });
+  res.json({
+    success: true,
+    lobbyDuration: primaryRoom.lobbyDuration,
+    cardPrice: primaryRoom.cardPrice,
+  });
+});
+
+// --- ADMIN STATS & USERS ---
 app.get('/api/admin/stats', (_req: Request, res: Response) => {
   res.json({
     activePlayers: primaryRoom.connectedClients.size,
     totalPool: primaryRoom.totalPool,
     currentRound: primaryRoom.status,
-    totalDepositsToday: 0,
-    totalWithdrawalsToday: 0,
+    remainingTime: primaryRoom.remainingTime,
+    cardPrice: primaryRoom.cardPrice,
   });
 });
 
-// Admin Players List
 app.get('/api/admin/players', (_req: Request, res: Response) => {
   const playersList = Array.from(primaryRoom.connectedClients.values()).map((p) => ({
     id: p.userId,
     username: p.username,
-    balance: userBalances.get(p.userId) ?? 0,
+    balance: userBalances.get(p.userId) ?? p.balance ?? 0,
+    cards: p.selectedCards.length,
     status: 'Online',
   }));
   res.json({ players: playersList });
 });
 
-// Payment Methods: Used by both Admin and Client-Player
+// --- PAYMENT METHODS CRUD (GET, POST, PUT, DELETE) ---
 app.get('/api/payment-methods', (_req: Request, res: Response) => {
   res.json({ accounts: paymentAccounts });
 });
 
 app.post('/api/admin/payment-methods', (req: Request, res: Response) => {
   const { type, provider, accountNumber, accountName, instructions } = req.body;
-  if (!provider || !accountNumber) {
-    return res.status(400).json({ error: 'Provider and Account Number are required' });
-  }
-
   const newAccount: PaymentAccount = {
     id: Date.now().toString(),
     type: type || 'DEPOSIT',
-    provider,
-    accountNumber,
+    provider: provider || 'Telebirr',
+    accountNumber: accountNumber || '',
     accountName: accountName || '',
     instructions: instructions || '',
     isActive: true,
   };
-
   paymentAccounts.push(newAccount);
   res.status(201).json({ success: true, account: newAccount });
+});
+
+app.put('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
+  const { id } = req.params;
+  const { type, provider, accountNumber, accountName, instructions } = req.body;
+
+  const idx = paymentAccounts.findIndex((a) => a.id === id);
+  if (idx === -1) {
+    return res.status(404).json({ error: 'Payment method not found' });
+  }
+
+  paymentAccounts[idx] = {
+    ...paymentAccounts[idx],
+    type: type || paymentAccounts[idx].type,
+    provider: provider || paymentAccounts[idx].provider,
+    accountNumber: accountNumber !== undefined ? accountNumber : paymentAccounts[idx].accountNumber,
+    accountName: accountName !== undefined ? accountName : paymentAccounts[idx].accountName,
+    instructions: instructions !== undefined ? instructions : paymentAccounts[idx].instructions,
+  };
+
+  res.json({ success: true, account: paymentAccounts[idx] });
 });
 
 app.delete('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
@@ -145,30 +161,18 @@ app.delete('/api/admin/payment-methods/:id', (req: Request, res: Response) => {
   res.json({ success: true });
 });
 
-// Admin: Reset Room
-app.post('/api/admin/room/reset', (_req: Request, res: Response) => {
-  primaryRoom.resetToLobby();
-  res.json({ success: true });
-});
-
-// Transactions: Pending list
+// --- WALLET / TRANSACTION ROUTES ---
 app.get('/api/admin/transactions/pending', (_req: Request, res: Response) => {
-  res.json({
-    transactions: pendingTransactions.filter((t) => t.status === 'PENDING'),
-  });
+  res.json({ transactions: pendingTransactions.filter((t) => t.status === 'PENDING') });
 });
 
-// Player Submits Deposit Claim
 app.post('/api/wallet/deposit', (req: Request, res: Response) => {
   const { userId, username, amount, paymentMethod, transactionRef } = req.body;
-  if (!userId || !amount) {
-    return res.status(400).json({ error: 'Missing userId or amount' });
-  }
-
+  const cleanUsername = username && username.trim() !== '' ? username : `Player_${userId}`;
   const tx: TransactionRecord = {
     id: Date.now().toString(),
     userId: Number(userId),
-    username: username || `User_${userId}`,
+    username: cleanUsername,
     type: 'DEPOSIT',
     amount: Number(amount),
     paymentMethod: paymentMethod || 'Telebirr',
@@ -176,24 +180,17 @@ app.post('/api/wallet/deposit', (req: Request, res: Response) => {
     status: 'PENDING',
     createdAt: new Date().toISOString(),
   };
-
   pendingTransactions.unshift(tx);
   res.json({ success: true, transaction: tx });
 });
 
-// Player Requests Withdrawal
 app.post('/api/wallet/withdraw', (req: Request, res: Response) => {
   const { userId, username, amount, paymentMethod, accountDetails } = req.body;
-  const currentBal = userBalances.get(Number(userId)) ?? 0;
-
-  if (currentBal < Number(amount)) {
-    return res.status(400).json({ error: 'Insufficient wallet balance' });
-  }
-
+  const cleanUsername = username && username.trim() !== '' ? username : `Player_${userId}`;
   const tx: TransactionRecord = {
     id: Date.now().toString(),
     userId: Number(userId),
-    username: username || `User_${userId}`,
+    username: cleanUsername,
     type: 'WITHDRAW',
     amount: Number(amount),
     paymentMethod: paymentMethod || 'Telebirr',
@@ -201,38 +198,27 @@ app.post('/api/wallet/withdraw', (req: Request, res: Response) => {
     status: 'PENDING',
     createdAt: new Date().toISOString(),
   };
-
   pendingTransactions.unshift(tx);
   res.json({ success: true, transaction: tx });
 });
 
-// Admin Approves or Rejects Transaction
 app.post('/api/admin/transactions/:id/:action', (req: Request, res: Response) => {
   const { id, action } = req.params;
   const tx = pendingTransactions.find((t) => t.id === id);
-
-  if (!tx) {
-    return res.status(404).json({ error: 'Transaction not found' });
-  }
+  if (!tx) return res.status(404).json({ error: 'Transaction not found' });
 
   if (action === 'approve') {
     tx.status = 'APPROVED';
     const currentBal = userBalances.get(tx.userId) ?? 0;
-    if (tx.type === 'DEPOSIT') {
-      userBalances.set(tx.userId, currentBal + tx.amount);
-    } else {
-      userBalances.set(tx.userId, Math.max(0, currentBal - tx.amount));
-    }
+    const newBal = tx.type === 'DEPOSIT' ? currentBal + tx.amount : Math.max(0, currentBal - tx.amount);
+    userBalances.set(tx.userId, newBal);
 
     const player = primaryRoom.connectedClients.get(tx.userId);
-    if (player && player.ws.readyState === WebSocket.OPEN) {
-      player.balance = userBalances.get(tx.userId);
-      player.ws.send(
-        JSON.stringify({
-          type: 'BALANCE_UPDATED',
-          data: { balance: player.balance },
-        })
-      );
+    if (player) {
+      player.balance = newBal;
+      if (player.ws.readyState === WebSocket.OPEN) {
+        player.ws.send(JSON.stringify({ type: 'BALANCE_UPDATED', data: { balance: newBal } }));
+      }
     }
   } else {
     tx.status = 'REJECTED';
@@ -241,37 +227,45 @@ app.post('/api/admin/transactions/:id/:action', (req: Request, res: Response) =>
   res.json({ success: true, transaction: tx });
 });
 
-// User Wallet Balance Check
-app.get('/api/wallet/balance', (req: Request, res: Response) => {
-  const userId = Number(req.query.userId);
-  const balance = userBalances.get(userId) ?? 0;
-  res.json({ balance });
+app.post('/api/admin/room/reset', (_req: Request, res: Response) => {
+  primaryRoom.resetToLobby();
+  res.json({ success: true });
 });
 
-// 5. WebSocket Server Setup
+// --- WEBSOCKET HANDLING ---
 const wss = new WebSocketServer({ server });
 
-wss.on('connection', (ws: WebSocket, req) => {
+wss.on('connection', (ws: WebSocket) => {
   let authenticatedUserId: number | null = null;
 
-  ws.on('message', (message: string) => {
+  ws.on('message', (msg: string) => {
     try {
-      const parsed = JSON.parse(message.toString());
+      const parsed = JSON.parse(msg.toString());
+      const { type, data } = parsed;
 
-      if (parsed.type === 'AUTH') {
-        const userId = Number(parsed.data?.userId || parsed.data?.id || Math.floor(Math.random() * 89999 + 10000));
-        const username = parsed.data?.username || `User_${userId}`;
+      if (type === 'AUTH') {
+        const userId = Number(data?.userId || data?.id || Math.floor(1000 + Math.random() * 9000));
+        const username =
+          data?.username ||
+          data?.user?.username ||
+          data?.first_name ||
+          data?.user?.first_name ||
+          `Player_${userId}`;
+
         authenticatedUserId = userId;
-
         const balance = userBalances.get(userId) ?? 0;
         primaryRoom.handlePlayerJoin(userId, username, ws, balance);
       }
 
-      if (parsed.type === 'SELECT_CARD' && authenticatedUserId) {
-        primaryRoom.handleSelectCard(authenticatedUserId, parsed.data.cardId);
+      if (type === 'SELECT_CARD' && authenticatedUserId) {
+        const cardId = Number(data?.cardId);
+        const result = primaryRoom.handleSelectCard(authenticatedUserId, cardId);
+        if (!result.success) {
+          ws.send(JSON.stringify({ type: 'ERROR', data: { message: result.error } }));
+        }
       }
     } catch (err) {
-      console.error('WebSocket message parsing error:', err);
+      console.error('WebSocket parse error:', err);
     }
   });
 
@@ -282,7 +276,7 @@ wss.on('connection', (ws: WebSocket, req) => {
   });
 });
 
-const PORT = process.env.PORT || 4000;
-server.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+const PORT = Number(process.env.PORT) || 4000;
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server listening on 0.0.0.0:${PORT}`);
 });
