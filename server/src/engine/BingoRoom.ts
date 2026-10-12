@@ -1,5 +1,6 @@
 // server/src/engine/BingoRoom.ts
 import { WebSocket } from 'ws';
+import { db } from '../store';
 
 export interface ConnectedPlayer {
   userId: number;
@@ -22,19 +23,26 @@ export class BingoRoom {
 
   constructor(id: string) {
     this.id = id;
+    const settings = db.getSettings();
+    this.lobbyDuration = settings.lobbyDuration || 60;
+    this.cardPrice = settings.cardPrice || 10;
+    this.remainingTime = this.lobbyDuration;
     this.startLobbyTimer();
   }
 
   public updateConfig(config: { lobbyDuration?: number; cardPrice?: number }) {
     if (config.lobbyDuration !== undefined && !isNaN(config.lobbyDuration)) {
-      this.lobbyDuration = Number(config.lobbyDuration);
+      this.lobbyDuration = Math.max(10, Number(config.lobbyDuration));
       if (this.status === 'LOBBY') {
         this.remainingTime = this.lobbyDuration;
       }
     }
     if (config.cardPrice !== undefined && !isNaN(config.cardPrice)) {
-      this.cardPrice = Number(config.cardPrice);
+      this.cardPrice = Math.max(1, Number(config.cardPrice));
     }
+
+    db.saveSettings(this.lobbyDuration, this.cardPrice);
+
     this.broadcast({
       type: 'ROOM_CONFIG_UPDATED',
       data: {
@@ -45,21 +53,21 @@ export class BingoRoom {
     });
   }
 
-  public handlePlayerJoin(userId: number, username: string, ws: WebSocket, balance: number) {
+  public handlePlayerJoin(userId: number, username: string, ws: WebSocket) {
+    const currentBalance = db.getBalance(userId);
     const existing = this.connectedClients.get(userId);
     const selectedCards = existing ? existing.selectedCards : [];
 
-    const cleanUsername = username && username.trim() !== '' ? username.trim() : `Player_${userId}`;
+    const cleanName = username && username.trim() !== '' ? username.trim() : `Player_${userId}`;
 
     this.connectedClients.set(userId, {
       userId,
-      username: cleanUsername,
+      username: cleanName,
       ws,
-      balance,
+      balance: currentBalance,
       selectedCards,
     });
 
-    // Send full current room state directly to this player
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(
         JSON.stringify({
@@ -71,7 +79,8 @@ export class BingoRoom {
             cardPrice: this.cardPrice,
             totalPool: this.totalPool,
             selectedCards,
-            balance,
+            balance: currentBalance,
+            username: cleanName,
           },
         })
       );
@@ -87,30 +96,34 @@ export class BingoRoom {
 
   public handleSelectCard(userId: number, cardId: number): { success: boolean; error?: string } {
     const player = this.connectedClients.get(userId);
-    if (!player) return { success: false, error: 'Player not found' };
+    if (!player) return { success: false, error: 'Player session not found' };
 
     if (this.status !== 'LOBBY') {
-      return { success: false, error: 'Round is already in progress' };
+      return { success: false, error: 'Round already started, please wait for next lobby.' };
     }
 
+    const currentBalance = db.getBalance(userId);
     const cardIndex = player.selectedCards.indexOf(cardId);
 
     if (cardIndex > -1) {
-      // Deselect card: refund stake
+      // Unselect card & refund
       player.selectedCards.splice(cardIndex, 1);
-      player.balance += this.cardPrice;
+      const newBal = currentBalance + this.cardPrice;
+      db.setBalance(userId, newBal);
+      player.balance = newBal;
       this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
     } else {
-      // Select card: check balance
-      if (player.balance < this.cardPrice) {
-        return { success: false, error: 'Insufficient balance to select card' };
+      // Select card & deduct
+      if (currentBalance < this.cardPrice) {
+        return { success: false, error: 'Insufficient balance to pick this card!' };
       }
-      player.balance -= this.cardPrice;
+      const newBal = currentBalance - this.cardPrice;
+      db.setBalance(userId, newBal);
+      player.balance = newBal;
       player.selectedCards.push(cardId);
       this.totalPool += this.cardPrice;
     }
 
-    // Acknowledge update back to the player
     if (player.ws.readyState === WebSocket.OPEN) {
       player.ws.send(
         JSON.stringify({
@@ -125,7 +138,6 @@ export class BingoRoom {
       );
     }
 
-    // Broadcast updated total pool & player list
     this.broadcast({
       type: 'POOL_UPDATED',
       data: { totalPool: this.totalPool },
@@ -160,6 +172,11 @@ export class BingoRoom {
       type: 'GAME_STARTED',
       data: { totalPool: this.totalPool },
     });
+
+    // Auto reset back to lobby after 35 seconds of play
+    setTimeout(() => {
+      this.resetToLobby();
+    }, 35000);
   }
 
   public resetToLobby() {
@@ -188,7 +205,7 @@ export class BingoRoom {
     const list = Array.from(this.connectedClients.values()).map((p) => ({
       userId: p.userId,
       username: p.username,
-      balance: p.balance,
+      balance: db.getBalance(p.userId),
       cardCount: p.selectedCards.length,
     }));
     this.broadcast({

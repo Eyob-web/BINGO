@@ -1,3 +1,4 @@
+// client-player/src/hooks/useTelegramAuth.ts
 import { useState, useEffect } from 'react';
 
 export interface TelegramUser {
@@ -15,68 +16,67 @@ export function useTelegramAuth() {
     let cancelled = false;
 
     try {
-      const tg = typeof window !== 'undefined' ? (window as any).Telegram?.webApp : null;
+      const tg = typeof window !== 'undefined' ? (window as any).Telegram?.WebApp : null;
 
       if (tg) {
         tg.ready();
         tg.expand();
       }
 
+      // 1. Priority: Extract from real Telegram WebApp session
       if (tg?.initDataUnsafe?.user) {
-        const tgUser = tg.initDataUnsafe.user;
-        const mappedUser: TelegramUser = {
-          id: tgUser.id,
-          username: tgUser.username || ('player_' + tgUser.id),
-          first_name: tgUser.first_name || tgUser.username || ('Player ' + tgUser.id),
+        const u = tg.initDataUnsafe.user;
+        const displayName = u.username
+          ? `@${u.username}`
+          : u.first_name
+          ? `${u.first_name}${u.last_name ? ' ' + u.last_name : ''}`
+          : `Player_${u.id}`;
+
+        const mapped: TelegramUser = {
+          id: u.id,
+          username: displayName,
+          first_name: u.first_name || displayName,
         };
-        const authToken = tg.initData || JSON.stringify({ userId: tgUser.id });
 
         if (!cancelled) {
-          setUser(mappedUser);
-          setToken(authToken);
+          setUser(mapped);
+          setToken(tg.initData || String(u.id));
         }
       } else {
-        const savedUser = localStorage.getItem('bingo_dev_user');
-        const savedToken = localStorage.getItem('bingo_dev_token');
-
-        if (savedUser && savedToken) {
+        // 2. Fallback: Browser dev environment
+        const saved = localStorage.getItem('bingo_tg_user');
+        if (saved) {
           if (!cancelled) {
-            setUser(JSON.parse(savedUser) as TelegramUser);
-            setToken(savedToken);
+            setUser(JSON.parse(saved));
+            setToken('browser_dev_token');
           }
         } else {
-          const randomId = Math.floor(1000 + Math.random() * 9000);
+          const rand = Math.floor(1000 + Math.random() * 9000);
           const devUser: TelegramUser = {
-            id: randomId,
-            username: 'player_' + randomId,
-            first_name: 'Player ' + randomId,
+            id: rand,
+            username: `DemoUser_${rand}`,
+            first_name: `Demo ${rand}`,
           };
-          const devToken = 'dev_token_' + randomId;
-
-          localStorage.setItem('bingo_dev_user', JSON.stringify(devUser));
-          localStorage.setItem('bingo_dev_token', devToken);
-
+          localStorage.setItem('bingo_tg_user', JSON.stringify(devUser));
           if (!cancelled) {
             setUser(devUser);
-            setToken(devToken);
+            setToken('browser_dev_token');
           }
         }
       }
-    } catch (err) {
-      console.error('Telegram auth parse error:', err);
-      const fallbackUser: TelegramUser = {
-        id: 10001,
-        username: 'player_fallback',
-        first_name: 'Player Fallback',
+    } catch (e) {
+      console.error('Telegram auth extraction error:', e);
+      const fallback: TelegramUser = {
+        id: 99999,
+        username: 'Guest_99999',
+        first_name: 'Guest',
       };
       if (!cancelled) {
-        setUser(fallbackUser);
-        setToken('dev_token_fallback');
+        setUser(fallback);
+        setToken('fallback_token');
       }
     } finally {
-      if (!cancelled) {
-        setLoading(false);
-      }
+      if (!cancelled) setLoading(false);
     }
 
     return () => {
