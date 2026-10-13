@@ -20,10 +20,10 @@ export const WalletDrawer: React.FC<WalletDrawerProps> = ({ isOpen, onClose, bal
 
   useEffect(() => {
     if (isOpen) {
-      // Fetch live accounts when drawer opens
       fetch('https://hagere-bingo-server.onrender.com/api/payment-methods')
         .then(res => res.json())
-        .then(data => setPaymentAccounts(data.accounts || []));
+        .then(data => setPaymentAccounts(data.accounts || []))
+        .catch(err => console.error("Error fetching methods:", err));
     }
   }, [isOpen]);
 
@@ -76,13 +76,23 @@ export const WalletDrawer: React.FC<WalletDrawerProps> = ({ isOpen, onClose, bal
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="text-gray-400 text-xs font-bold block mb-1">Amount (ETB)</label>
-            <input type="number" value={amount} onChange={e => setAmount(e.target.value)} className="w-full bg-[#141C2B] border border-[#1E293B] p-2.5 rounded-lg text-white text-sm font-mono" required />
+            <label htmlFor="txAmount" className="text-gray-400 text-xs font-bold block mb-1">Amount (ETB)</label>
+            <input 
+              id="txAmount"
+              name="txAmount"
+              type="number" 
+              value={amount} 
+              onChange={e => setAmount(e.target.value)} 
+              className="w-full bg-[#141C2B] border border-[#1E293B] p-2.5 rounded-lg text-white text-sm font-mono" 
+              required 
+            />
           </div>
 
           <div>
-            <label className="text-gray-400 text-xs font-bold block mb-1">Select {tab === 'DEPOSIT' ? 'Deposit' : 'Withdrawal'} Method</label>
+            <label htmlFor="txMethod" className="text-gray-400 text-xs font-bold block mb-1">Select {tab === 'DEPOSIT' ? 'Deposit' : 'Withdrawal'} Method</label>
             <select 
+              id="txMethod"
+              name="txMethod"
               className="w-full bg-[#141C2B] border border-[#1E293B] p-2.5 rounded-lg text-white text-sm"
               onChange={(e) => {
                 const method = paymentAccounts.find(a => a.id === e.target.value);
@@ -107,12 +117,22 @@ export const WalletDrawer: React.FC<WalletDrawerProps> = ({ isOpen, onClose, bal
           {tab === 'DEPOSIT' && (
             <>
               <div>
-                <label className="text-gray-400 text-xs font-bold block mb-1">Transaction Ref / ID (Optional if sending screenshot)</label>
-                <input type="text" placeholder="e.g. FT12345678" value={reference} onChange={e => setReference(e.target.value)} className="w-full bg-[#141C2B] border border-[#1E293B] p-2.5 rounded-lg text-white text-sm font-mono" />
+                <label htmlFor="txReference" className="text-gray-400 text-xs font-bold block mb-1">Transaction Ref / ID (Optional if sending screenshot)</label>
+                <input 
+                  id="txReference"
+                  name="txReference"
+                  type="text" 
+                  placeholder="e.g. FT12345678" 
+                  value={reference} 
+                  onChange={e => setReference(e.target.value)} 
+                  className="w-full bg-[#141C2B] border border-[#1E293B] p-2.5 rounded-lg text-white text-sm font-mono" 
+                />
               </div>
               <div>
-                <label className="text-gray-400 text-xs font-bold block mb-1">Upload Receipt Screenshot</label>
+                <label htmlFor="txReceipt" className="text-gray-400 text-xs font-bold block mb-1">Upload Receipt Screenshot</label>
                 <input 
+                  id="txReceipt"
+                  name="txReceipt"
                   type="file" 
                   accept="image/*" 
                   onChange={handleImageUpload}
@@ -124,8 +144,17 @@ export const WalletDrawer: React.FC<WalletDrawerProps> = ({ isOpen, onClose, bal
 
           {tab === 'WITHDRAW' && (
             <div>
-              <label className="text-gray-400 text-xs font-bold block mb-1">Your Account Details (Phone/Account No)</label>
-              <input type="text" placeholder="Where should we send your funds?" value={reference} onChange={e => setReference(e.target.value)} className="w-full bg-[#141C2B] border border-[#1E293B] p-2.5 rounded-lg text-white text-sm font-mono" required />
+              <label htmlFor="txAccountDetails" className="text-gray-400 text-xs font-bold block mb-1">Your Account Details (Phone/Account No)</label>
+              <input 
+                id="txAccountDetails"
+                name="txAccountDetails"
+                type="text" 
+                placeholder="Where should we send your funds?" 
+                value={reference} 
+                onChange={e => setReference(e.target.value)} 
+                className="w-full bg-[#141C2B] border border-[#1E293B] p-2.5 rounded-lg text-white text-sm font-mono" 
+                required 
+              />
             </div>
           )}
 

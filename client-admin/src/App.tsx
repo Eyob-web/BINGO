@@ -53,26 +53,47 @@ export default function AdminApp() {
     return () => clearInterval(interval);
   }, []);
 
-  const handleSaveSettings = async () => {
-    await fetch(`${API_BASE}/api/admin/config`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ lobbyDuration: Number(lobbyDuration), cardPrice: Number(stakePerCard), minCardsToStart: Number(minCards) }),
-    });
-    alert('Game Settings Saved!');
-    loadData();
+  const handleSaveSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/config`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ 
+          lobbyDuration: Number(lobbyDuration), 
+          cardPrice: Number(stakePerCard), 
+          minCardsToStart: Number(minCards) 
+        }),
+      });
+      if (res.ok) {
+        alert('Game Settings Saved Successfully!');
+        loadData();
+      } else {
+        alert('Failed to save settings to the server.');
+      }
+    } catch (err) {
+      alert('Network error while saving settings.');
+    }
   };
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch(`${API_BASE}/api/admin/payment-methods`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(newAccount),
-    });
-    setNewAccount({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
-    loadData();
-    alert('Payment method added successfully!');
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/payment-methods`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newAccount),
+      });
+      if (res.ok) {
+        setNewAccount({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
+        loadData();
+        alert('Payment method added successfully!');
+      } else {
+        alert('Failed to add account.');
+      }
+    } catch (err) {
+      alert('Network error while adding account.');
+    }
   };
 
   const handleDeleteAccount = async (id: string) => {
@@ -142,29 +163,29 @@ export default function AdminApp() {
               </div>
             </div>
 
-            {/* SETTINGS */}
+            {/* SETTINGS (Wrapped in form to fix browser issues) */}
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-4">
               <div className="flex items-center space-x-2 text-amber-400">
                 <Settings className="w-4 h-4" />
                 <h2 className="text-sm font-black uppercase tracking-wider">Game Room Controls</h2>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+              <form onSubmit={handleSaveSettings} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
                 <div>
-                  <label className="text-xs text-gray-400 block mb-1">Lobby Countdown (Secs)</label>
-                  <input type="number" value={lobbyDuration} onChange={(e) => setLobbyDuration(Number(e.target.value))} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" />
+                  <label htmlFor="lobbyDuration" className="text-xs text-gray-400 block mb-1">Lobby Countdown (Secs)</label>
+                  <input id="lobbyDuration" name="lobbyDuration" type="number" value={lobbyDuration} onChange={(e) => setLobbyDuration(Number(e.target.value))} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" />
                 </div>
                 <div>
-                  <label className="text-xs text-gray-400 block mb-1">Stake / Card Price (ETB)</label>
-                  <input type="number" value={stakePerCard} onChange={(e) => setStakePerCard(Number(e.target.value))} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" />
+                  <label htmlFor="stakePerCard" className="text-xs text-gray-400 block mb-1">Stake / Card Price (ETB)</label>
+                  <input id="stakePerCard" name="stakePerCard" type="number" value={stakePerCard} onChange={(e) => setStakePerCard(Number(e.target.value))} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" />
                 </div>
                 <div>
-                  <label className="text-xs text-gray-400 block mb-1">Minimum Cards to Start</label>
-                  <input type="number" value={minCards} onChange={(e) => setMinCards(Number(e.target.value))} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" />
+                  <label htmlFor="minCards" className="text-xs text-gray-400 block mb-1">Minimum Cards to Start</label>
+                  <input id="minCards" name="minCards" type="number" value={minCards} onChange={(e) => setMinCards(Number(e.target.value))} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" />
                 </div>
-                <button onClick={handleSaveSettings} className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold rounded-lg text-sm">
+                <button type="submit" className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold rounded-lg text-sm">
                   Apply Settings
                 </button>
-              </div>
+              </form>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -216,11 +237,11 @@ export default function AdminApp() {
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-4">
               <h2 className="text-sm font-black text-amber-400 uppercase tracking-wider">Manage Payment Accounts</h2>
               <form onSubmit={handleCreateAccount} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end text-xs mb-4">
-                <div><label className="text-gray-400 block mb-1">Type</label><select value={newAccount.type} onChange={(e) => setNewAccount({ ...newAccount, type: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white"><option value="DEPOSIT">Deposit</option><option value="WITHDRAW">Withdraw</option></select></div>
-                <div><label className="text-gray-400 block mb-1">Provider</label><input placeholder="Telebirr / CBE" value={newAccount.provider} onChange={(e) => setNewAccount({ ...newAccount, provider: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" required /></div>
-                <div><label className="text-gray-400 block mb-1">Account No.</label><input placeholder="0911..." value={newAccount.accountNumber} onChange={(e) => setNewAccount({ ...newAccount, accountNumber: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white font-mono" required /></div>
-                <div><label className="text-gray-400 block mb-1">Account Name</label><input placeholder="Full Name" value={newAccount.accountName} onChange={(e) => setNewAccount({ ...newAccount, accountName: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
-                <div><label className="text-gray-400 block mb-1">Instructions</label><input placeholder="Send money here..." value={newAccount.instructions} onChange={(e) => setNewAccount({ ...newAccount, instructions: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
+                <div><label htmlFor="accType" className="text-gray-400 block mb-1">Type</label><select id="accType" name="accType" value={newAccount.type} onChange={(e) => setNewAccount({ ...newAccount, type: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white"><option value="DEPOSIT">Deposit</option><option value="WITHDRAW">Withdraw</option></select></div>
+                <div><label htmlFor="accProvider" className="text-gray-400 block mb-1">Provider</label><input id="accProvider" name="accProvider" placeholder="Telebirr / CBE" value={newAccount.provider} onChange={(e) => setNewAccount({ ...newAccount, provider: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" required /></div>
+                <div><label htmlFor="accNumber" className="text-gray-400 block mb-1">Account No.</label><input id="accNumber" name="accNumber" placeholder="0911..." value={newAccount.accountNumber} onChange={(e) => setNewAccount({ ...newAccount, accountNumber: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white font-mono" required /></div>
+                <div><label htmlFor="accName" className="text-gray-400 block mb-1">Account Name</label><input id="accName" name="accName" placeholder="Full Name" value={newAccount.accountName} onChange={(e) => setNewAccount({ ...newAccount, accountName: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
+                <div><label htmlFor="accInstructions" className="text-gray-400 block mb-1">Instructions</label><input id="accInstructions" name="accInstructions" placeholder="Send money here..." value={newAccount.instructions} onChange={(e) => setNewAccount({ ...newAccount, instructions: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
                 <button type="submit" className="p-2 bg-emerald-500 hover:bg-emerald-600 text-black font-bold rounded flex items-center justify-center space-x-1"><Plus className="w-4 h-4" /><span>Add Account</span></button>
               </form>
 
