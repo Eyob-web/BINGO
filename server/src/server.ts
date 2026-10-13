@@ -166,7 +166,9 @@ wss.on('connection', (ws: WebSocket) => {
       }
       if (type === 'SELECT_CARD' && authenticatedUserId) {
         const result = primaryRoom.handleSelectCard(authenticatedUserId, Number(data?.cardId));
-        if (!result.success) ws.send(JSON.stringify({ type: 'ERROR', data: { message: result.error } }));
+        if (!result.success && ws.readyState === WebSocket.OPEN) {
+           ws.send(JSON.stringify({ type: 'ERROR', data: { message: result.error } }));
+        }
       }
     } catch (err) { console.error(err); }
   });

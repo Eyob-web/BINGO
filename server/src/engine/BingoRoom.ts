@@ -35,6 +35,14 @@ export class BingoRoom {
     this.startLobbyTimer();
   }
 
+  public getAllTakenCards(): number[] {
+    const allTaken = new Set<number>();
+    this.connectedClients.forEach(p => {
+      if (Array.isArray(p.selectedCards)) p.selectedCards.forEach(c => allTaken.add(c));
+    });
+    return Array.from(allTaken);
+  }
+
   public updateConfig(lobbyDuration: number, cardPrice: number, minCardsToStart: number) {
     this.lobbyDuration = lobbyDuration;
     this.cardPrice = cardPrice;
@@ -52,7 +60,7 @@ export class BingoRoom {
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
         type: 'ROOM_STATE',
-        data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, selectedCards, drawnNumbers: this.drawnNumbers, balance }
+        data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, selectedCards, takenCards: this.getAllTakenCards(), drawnNumbers: this.drawnNumbers, balance }
       }));
     }
     this.broadcastPlayerList();
@@ -79,6 +87,9 @@ export class BingoRoom {
       this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
     } else {
       if (currentBalance < this.cardPrice) return { success: false, error: 'Insufficient balance!' };
+      const taken = this.getAllTakenCards();
+      if (taken.includes(cardId)) return { success: false, error: 'Card already taken by another player!' };
+
       updatedBalance = currentBalance - this.cardPrice;
       cards.push(cardId);
       this.totalPool += this.cardPrice;
@@ -89,9 +100,9 @@ export class BingoRoom {
     player.selectedCards = cards;
 
     if (player.ws.readyState === WebSocket.OPEN) {
-      player.ws.send(JSON.stringify({ type: 'CARD_SELECTION_UPDATED', data: { selectedCards: cards, balance: updatedBalance, totalPool: this.totalPool } }));
+      player.ws.send(JSON.stringify({ type: 'CARD_SELECTION_UPDATED', data: { selectedCards: cards, balance: updatedBalance, totalPool: this.totalPool, takenCards: this.getAllTakenCards() } }));
     }
-    this.broadcast({ type: 'POOL_UPDATED', data: { totalPool: this.totalPool } });
+    this.broadcast({ type: 'POOL_UPDATED', data: { totalPool: this.totalPool, takenCards: this.getAllTakenCards() } });
     this.broadcastPlayerList();
     return { success: true };
   }
@@ -110,7 +121,6 @@ export class BingoRoom {
         const totalCardsBought = db.getAllActiveCardsCount();
 
         if (totalCardsBought < this.minCardsToStart) {
-          // Restart countdown quietly because not enough cards were bought
           this.resetToLobby(false); 
         } else {
           this.startGame();
@@ -130,18 +140,16 @@ export class BingoRoom {
       while(this.drawnNumbers.includes(nextNum) && this.drawnNumbers.length < 75) {
           nextNum = Math.floor(Math.random() * 75) + 1;
       }
-      if (this.drawnNumbers.length < 75) {
-          this.drawnNumbers.push(nextNum);
-      }
+      if (this.drawnNumbers.length < 75) this.drawnNumbers.push(nextNum);
       
       this.broadcast({ type: 'NUMBER_DRAWN', data: { number: nextNum, drawnNumbers: this.drawnNumbers } });
       count++;
       
-      if (count >= 30) { // Ends game and goes to lobby after 30 numbers are drawn
+      if (count >= 30) {
          clearInterval(this.gameInterval!);
          this.resetToLobby(true);
       }
-    }, 1000);
+    }, 1500); // Draws a number every 1.5 seconds
   }
 
   public resetToLobby(hardReset: boolean = true) {

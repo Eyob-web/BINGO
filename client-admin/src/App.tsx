@@ -22,20 +22,18 @@ export default function AdminApp() {
   const [newAccount, setNewAccount] = useState({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
   const [viewImage, setViewImage] = useState<string | null>(null);
 
-  // FETCH CONFIG ONCE SO IT DOESNT OVERWRITE YOUR TYPING
   const loadConfigOnce = async () => {
     try {
       const cfgRes = await fetch(`${API_BASE}/api/admin/config`);
       if (cfgRes.ok) {
         const d = await cfgRes.json();
-        setLobbyDuration(d.lobbyDuration);
-        setStakePerCard(d.cardPrice);
+        setLobbyDuration(d.lobbyDuration || 60);
+        setStakePerCard(d.cardPrice || 10);
         setMinCards(d.minCardsToStart || 2);
       }
     } catch (e) { console.error('Config loading error:', e); }
   };
 
-  // FETCH LIVE STATS EVERY 3 SECONDS
   const loadLiveStats = async () => {
     try {
       const [statsRes, playersRes, txRes, histRes, payRes] = await Promise.all([
@@ -62,7 +60,7 @@ export default function AdminApp() {
   }, []);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault(); // Prevents page reload
+    e.preventDefault();
     try {
       const res = await fetch(`${API_BASE}/api/admin/config`, {
         method: 'POST',
@@ -238,7 +236,7 @@ export default function AdminApp() {
               <h2 className="text-sm font-black text-amber-400 uppercase tracking-wider">Manage Payment Accounts</h2>
               <form onSubmit={handleCreateAccount} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end text-xs mb-4">
                 <div><label htmlFor="accType" className="text-gray-400 block mb-1">Type</label><select id="accType" name="accType" value={newAccount.type} onChange={(e) => setNewAccount({ ...newAccount, type: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white"><option value="DEPOSIT">Deposit</option><option value="WITHDRAW">Withdraw</option></select></div>
-                <div><label htmlFor="accProvider" className="text-gray-400 block mb-1">Provider</label><input id="accProvider" name="accProvider" placeholder="CBE / Telebirr" value={newAccount.provider} onChange={(e) => setNewAccount({ ...newAccount, provider: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" required /></div>
+                <div><label htmlFor="accProvider" className="text-gray-400 block mb-1">Provider</label><input id="accProvider" name="accProvider" placeholder="Telebirr / CBE" value={newAccount.provider} onChange={(e) => setNewAccount({ ...newAccount, provider: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" required /></div>
                 <div><label htmlFor="accNumber" className="text-gray-400 block mb-1">Account No.</label><input id="accNumber" name="accNumber" placeholder="0911..." value={newAccount.accountNumber} onChange={(e) => setNewAccount({ ...newAccount, accountNumber: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white font-mono" required /></div>
                 <div><label htmlFor="accName" className="text-gray-400 block mb-1">Account Name</label><input id="accName" name="accName" placeholder="Full Name" value={newAccount.accountName} onChange={(e) => setNewAccount({ ...newAccount, accountName: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" required /></div>
                 <div><label htmlFor="accInstructions" className="text-gray-400 block mb-1">Instructions</label><input id="accInstructions" name="accInstructions" placeholder="Send money here..." value={newAccount.instructions} onChange={(e) => setNewAccount({ ...newAccount, instructions: e.target.value })} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
