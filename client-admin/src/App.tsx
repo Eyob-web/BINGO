@@ -15,25 +15,15 @@ export default function AdminApp() {
   const [history, setHistory] = useState<any[]>([]);
   const [paymentAccounts, setPaymentAccounts] = useState<any[]>([]);
 
-  const [lobbyDuration, setLobbyDuration] = useState<string | number>(60);
-  const [stakePerCard, setStakePerCard] = useState<string | number>(10);
-  const [minCards, setMinCards] = useState<string | number>(2);
+  // These will hold your typed inputs safely
+  const [lobbyDuration, setLobbyDuration] = useState<string | number>('');
+  const [stakePerCard, setStakePerCard] = useState<string | number>('');
+  const [minCards, setMinCards] = useState<string | number>('');
   
   const [newAccount, setNewAccount] = useState({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
   const [viewImage, setViewImage] = useState<string | null>(null);
 
-  const loadConfigOnce = async () => {
-    try {
-      const cfgRes = await fetch(`${API_BASE}/api/admin/config`);
-      if (cfgRes.ok) {
-        const d = await cfgRes.json();
-        setLobbyDuration(d.lobbyDuration || 60);
-        setStakePerCard(d.cardPrice || 10);
-        setMinCards(d.minCardsToStart || 2);
-      }
-    } catch (e) { console.error('Config loading error:', e); }
-  };
-
+  // FETCHES LIVE METRICS EVERY 3 SECONDS (DOES NOT TOUCH YOUR TYPING)
   const loadLiveStats = async () => {
     try {
       const [statsRes, playersRes, txRes, histRes, payRes] = await Promise.all([
@@ -49,11 +39,20 @@ export default function AdminApp() {
       if (txRes.ok) setTransactions((await txRes.json()).transactions || []);
       if (histRes.ok) setHistory((await histRes.json()).transactions || []);
       if (payRes.ok) setPaymentAccounts((await payRes.json()).accounts || []);
-    } catch (e) { console.error('Data loading error:', e); }
+    } catch (e) { console.error('Data error:', e); }
   };
 
   useEffect(() => {
-    loadConfigOnce();
+    // FETCHES GAME SETTINGS EXACTLY ONCE ON LOAD TO PREVENT "TURN BACK"
+    fetch(`${API_BASE}/api/admin/config`)
+      .then(r => r.json())
+      .then(d => {
+        setLobbyDuration(d.lobbyDuration || 60);
+        setStakePerCard(d.cardPrice || 10);
+        setMinCards(d.minCardsToStart || 2);
+      })
+      .catch(err => console.error(err));
+
     loadLiveStats();
     const interval = setInterval(loadLiveStats, 3000);
     return () => clearInterval(interval);
@@ -71,8 +70,8 @@ export default function AdminApp() {
           minCardsToStart: Number(minCards) 
         }),
       });
-      if (res.ok) alert('Game Settings Saved Successfully!');
-      else alert('Failed to save settings to the server.');
+      if (res.ok) alert('Settings Applied Successfully!');
+      else alert('Failed to save settings.');
     } catch (err) { alert('Network error while saving.'); }
   };
 
@@ -109,7 +108,7 @@ export default function AdminApp() {
     <div className="min-h-screen bg-[#0A0D14] text-white p-6 font-sans">
       <div className="max-w-7xl mx-auto space-y-6">
         
-        {/* HEADER & TABS */}
+        {/* HEADER */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-[#111726] p-4 rounded-xl border border-[#1E293B] gap-4">
           <div className="flex flex-col md:flex-row items-start md:items-center md:space-x-6 gap-4">
             <div>
@@ -128,65 +127,24 @@ export default function AdminApp() {
 
         {activeTab === 'DASHBOARD' ? (
           <>
-            {/* LIVE METRICS */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
-                <div className="flex items-center space-x-3 text-emerald-400">
-                  <Users className="w-5 h-5" />
-                  <span className="text-xs font-bold text-gray-400 uppercase">Active Players</span>
-                </div>
-                <p className="text-2xl font-black mt-2">{stats.activePlayers}</p>
-              </div>
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
-                <div className="flex items-center space-x-3 text-amber-400">
-                  <DollarSign className="w-5 h-5" />
-                  <span className="text-xs font-bold text-gray-400 uppercase">Pot Pool</span>
-                </div>
-                <p className="text-2xl font-black mt-2">{stats.totalPool} ETB</p>
-              </div>
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
-                <div className="flex items-center space-x-3 text-blue-400">
-                  <Clock className="w-5 h-5" />
-                  <span className="text-xs font-bold text-gray-400 uppercase">Lobby Countdown</span>
-                </div>
-                <p className="text-2xl font-black mt-2">{stats.remainingTime}s</p>
-              </div>
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
-                <div className="flex items-center space-x-3 text-purple-400">
-                  <Users className="w-5 h-5" />
-                  <span className="text-xs font-bold text-gray-400 uppercase">Total Users</span>
-                </div>
-                <p className="text-2xl font-black mt-2">{stats.totalUsers}</p>
-              </div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-3 text-emerald-400"><Users className="w-5 h-5" /><span className="text-xs font-bold text-gray-400 uppercase">Active Players</span></div><p className="text-2xl font-black mt-2">{stats.activePlayers}</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-3 text-amber-400"><DollarSign className="w-5 h-5" /><span className="text-xs font-bold text-gray-400 uppercase">Pot Pool</span></div><p className="text-2xl font-black mt-2">{stats.totalPool} ETB</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-3 text-blue-400"><Clock className="w-5 h-5" /><span className="text-xs font-bold text-gray-400 uppercase">Lobby Countdown</span></div><p className="text-2xl font-black mt-2">{stats.remainingTime}s</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-3 text-purple-400"><Users className="w-5 h-5" /><span className="text-xs font-bold text-gray-400 uppercase">Total Users</span></div><p className="text-2xl font-black mt-2">{stats.totalUsers}</p></div>
             </div>
 
-            {/* SETTINGS FORM - Fixed ID and Name attributes to remove browser warnings */}
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-4">
-              <div className="flex items-center space-x-2 text-amber-400">
-                <Settings className="w-4 h-4" />
-                <h2 className="text-sm font-black uppercase tracking-wider">Game Room Controls</h2>
-              </div>
+              <div className="flex items-center space-x-2 text-amber-400"><Settings className="w-4 h-4" /><h2 className="text-sm font-black uppercase tracking-wider">Live Game Settings</h2></div>
               <form onSubmit={handleSaveSettings} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
-                <div>
-                  <label htmlFor="inputDuration" className="text-xs text-gray-400 block mb-1">Lobby Countdown (Secs)</label>
-                  <input id="inputDuration" name="inputDuration" type="number" value={lobbyDuration} onChange={(e) => setLobbyDuration(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
-                </div>
-                <div>
-                  <label htmlFor="inputPrice" className="text-xs text-gray-400 block mb-1">Stake / Card Price (ETB)</label>
-                  <input id="inputPrice" name="inputPrice" type="number" value={stakePerCard} onChange={(e) => setStakePerCard(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
-                </div>
-                <div>
-                  <label htmlFor="inputMinCards" className="text-xs text-gray-400 block mb-1">Minimum Cards to Start Game</label>
-                  <input id="inputMinCards" name="inputMinCards" type="number" value={minCards} onChange={(e) => setMinCards(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
-                </div>
-                <button type="submit" className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold rounded-lg text-sm">
-                  Apply Settings
-                </button>
+                <div><label htmlFor="inputDuration" className="text-xs text-gray-400 block mb-1">Lobby Countdown (Secs)</label><input id="inputDuration" name="inputDuration" type="number" value={lobbyDuration} onChange={(e) => setLobbyDuration(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required /></div>
+                <div><label htmlFor="inputPrice" className="text-xs text-gray-400 block mb-1">Stake / Card Price (ETB)</label><input id="inputPrice" name="inputPrice" type="number" value={stakePerCard} onChange={(e) => setStakePerCard(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required /></div>
+                <div><label htmlFor="inputMinCards" className="text-xs text-gray-400 block mb-1">Minimum Cards to Start Game</label><input id="inputMinCards" name="inputMinCards" type="number" value={minCards} onChange={(e) => setMinCards(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required /></div>
+                <button type="submit" className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold rounded-lg text-sm">Apply Settings</button>
               </form>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* PENDING TRANSACTIONS */}
               <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-3">
                 <h2 className="text-sm font-black text-gray-300 uppercase tracking-wider">Pending Cashier Requests</h2>
                 <div className="space-y-2 max-h-[400px] overflow-y-auto pr-2">
@@ -198,9 +156,7 @@ export default function AdminApp() {
                         <p className="text-[11px] text-gray-400 mt-1">User: <strong className="text-white">{tx.username}</strong> | Ref: <span className="font-mono text-amber-300">{tx.transactionRef || tx.accountDetails}</span></p>
                       </div>
                       <div className="flex items-center space-x-2">
-                        {tx.screenshot && (
-                          <button onClick={() => setViewImage(tx.screenshot)} className="px-2 py-1.5 bg-blue-500/20 text-blue-400 rounded font-bold">Proof</button>
-                        )}
+                        {tx.screenshot && <button onClick={() => setViewImage(tx.screenshot)} className="px-2 py-1.5 bg-blue-500/20 text-blue-400 rounded font-bold">Proof</button>}
                         <button onClick={() => handleTxAction(tx.id, 'approve')} className="p-1.5 bg-emerald-500 hover:bg-emerald-600 text-black rounded"><Check className="w-4 h-4" /></button>
                         <button onClick={() => handleTxAction(tx.id, 'reject')} className="p-1.5 bg-red-500 hover:bg-red-600 text-white rounded"><X className="w-4 h-4" /></button>
                       </div>
@@ -210,13 +166,10 @@ export default function AdminApp() {
                 </div>
               </div>
               
-              {/* PLAYERS LIST */}
               <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-3">
                 <h2 className="text-sm font-black text-gray-300 uppercase tracking-wider">Connected Players</h2>
                 <table className="w-full text-xs text-left">
-                  <thead className="bg-[#0E131F] text-gray-400">
-                    <tr><th className="p-2">Player</th><th className="p-2">Balance</th><th className="p-2">Active Cards</th></tr>
-                  </thead>
+                  <thead className="bg-[#0E131F] text-gray-400"><tr><th className="p-2">Player</th><th className="p-2">Balance</th><th className="p-2">Active Cards</th></tr></thead>
                   <tbody className="divide-y divide-[#1E293B]">
                     {players.map((p) => (
                       <tr key={p.id}>
@@ -231,7 +184,6 @@ export default function AdminApp() {
               </div>
             </div>
 
-            {/* PAYMENT ACCOUNTS FORM */}
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-4">
               <h2 className="text-sm font-black text-amber-400 uppercase tracking-wider">Manage Payment Accounts</h2>
               <form onSubmit={handleCreateAccount} className="grid grid-cols-1 md:grid-cols-6 gap-3 items-end text-xs mb-4">
@@ -260,23 +212,10 @@ export default function AdminApp() {
           </>
         ) : (
           <>
-            {/* HISTORY TAB */}
             <div className="grid grid-cols-1 md:grid-cols-4 gap-4 mb-6">
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
-                <h3 className="text-xs font-bold text-emerald-400 uppercase">Deposits Today</h3>
-                <p className="text-2xl font-black mt-1">{stats.depToday} ETB</p>
-                <p className="text-xs text-gray-500 mt-1">All Time: {stats.depAll} ETB</p>
-              </div>
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
-                <h3 className="text-xs font-bold text-amber-400 uppercase">Withdrawals Today</h3>
-                <p className="text-2xl font-black mt-1">{stats.withToday} ETB</p>
-                <p className="text-xs text-gray-500 mt-1">All Time: {stats.withAll} ETB</p>
-              </div>
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
-                <h3 className="text-xs font-bold text-blue-400 uppercase">Net Profit Today</h3>
-                <p className="text-2xl font-black mt-1">{stats.depToday - stats.withToday} ETB</p>
-                <p className="text-xs text-gray-500 mt-1">All Time: {stats.depAll - stats.withAll} ETB</p>
-              </div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><h3 className="text-xs font-bold text-emerald-400 uppercase">Deposits Today</h3><p className="text-2xl font-black mt-1">{stats.depToday} ETB</p><p className="text-xs text-gray-500 mt-1">All Time: {stats.depAll} ETB</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><h3 className="text-xs font-bold text-amber-400 uppercase">Withdrawals Today</h3><p className="text-2xl font-black mt-1">{stats.withToday} ETB</p><p className="text-xs text-gray-500 mt-1">All Time: {stats.withAll} ETB</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><h3 className="text-xs font-bold text-blue-400 uppercase">Net Profit Today</h3><p className="text-2xl font-black mt-1">{stats.depToday - stats.withToday} ETB</p><p className="text-xs text-gray-500 mt-1">All Time: {stats.depAll - stats.withAll} ETB</p></div>
             </div>
 
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
@@ -304,7 +243,6 @@ export default function AdminApp() {
           </>
         )}
 
-        {/* IMAGE MODAL */}
         {viewImage && (
           <div className="fixed inset-0 bg-black/90 flex items-center justify-center z-50 p-4" onClick={() => setViewImage(null)}>
             <img src={viewImage} className="max-w-full max-h-[90vh] rounded-lg border border-gray-700" alt="Proof" />
