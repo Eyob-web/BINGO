@@ -1,18 +1,11 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import tailwindcss from '@tailwindcss/vite';
-import legacy from '@vitejs/plugin-legacy';
 
 export default defineConfig({
-  plugins: [
-    react(),
-    tailwindcss(),
-    legacy({
-      targets: ['defaults', 'safari >= 13', 'ios >= 12'],
-      additionalLegacyPolyfills: ['regenerator-runtime/runtime'],
-    }),
-  ],
+  plugins: [react()],
   build: {
-    target: 'es2015',
-  },
+    // Forces CSS to be compatible with Mac Telegram WebView
+    cssTarget: ['chrome61', 'safari11'],
+    target: ['es2020', 'safari11'],
+  }
 });

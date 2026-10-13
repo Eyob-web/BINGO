@@ -14,9 +14,17 @@ app.use(express.json());
 export const primaryRoom = new BingoRoom('room_1');
 
 // Admin Config
+app.get('/api/admin/config', (_req: Request, res: Response) => {
+  res.json({
+    lobbyDuration: primaryRoom.lobbyDuration,
+    cardPrice: primaryRoom.cardPrice,
+    minCardsToStart: primaryRoom.minCardsToStart,
+  });
+});
+
 app.post('/api/admin/config', (req: Request, res: Response) => {
-  const { lobbyDuration, cardPrice } = req.body;
-  primaryRoom.updateConfig(Number(lobbyDuration), Number(cardPrice));
+  const { lobbyDuration, cardPrice, minCardsToStart } = req.body;
+  primaryRoom.updateConfig(Number(lobbyDuration), Number(cardPrice), Number(minCardsToStart));
   res.json({ success: true });
 });
 

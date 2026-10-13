@@ -5,11 +5,17 @@ const DB_FILE = path.join(__dirname, '..', 'data_store.json');
 
 export interface StoredData {
   balances: Record<string, number>;
-  settings: { lobbyDuration: number; cardPrice: number; };
+  settings: { lobbyDuration: number; cardPrice: number; minCardsToStart: number; };
+  paymentAccounts: Array<any>;
   transactions: Array<any>;
 }
 
-const DEFAULT_DATA: StoredData = { balances: {}, settings: { lobbyDuration: 60, cardPrice: 10 }, transactions: [] };
+const DEFAULT_DATA: StoredData = {
+  balances: {},
+  settings: { lobbyDuration: 60, cardPrice: 10, minCardsToStart: 2 },
+  paymentAccounts: [],
+  transactions: [],
+};
 
 function readDb(): StoredData {
   try {
@@ -30,9 +36,31 @@ export const db = {
     writeDb(data);
   },
   getSettings: () => readDb().settings || DEFAULT_DATA.settings,
-  saveSettings: (lobbyDuration: number, cardPrice: number) => {
+  saveSettings: (lobbyDuration: number, cardPrice: number, minCardsToStart: number) => {
     const data = readDb();
-    data.settings = { lobbyDuration: Number(lobbyDuration), cardPrice: Number(cardPrice) };
+    data.settings = { 
+      lobbyDuration: Number(lobbyDuration), 
+      cardPrice: Number(cardPrice), 
+      minCardsToStart: Number(minCardsToStart) 
+    };
     writeDb(data);
+  },
+  getPaymentAccounts: () => readDb().paymentAccounts || DEFAULT_DATA.paymentAccounts,
+  savePaymentAccounts: (accounts: any[]) => {
+    const data = readDb();
+    data.paymentAccounts = accounts;
+    writeDb(data);
+  },
+  getTransactions: () => readDb().transactions || [],
+  addTransaction: (tx: any) => {
+    const data = readDb();
+    data.transactions.unshift(tx);
+    writeDb(data);
+  },
+  updateTransactionStatus: (id: string, status: 'APPROVED' | 'REJECTED') => {
+    const data = readDb();
+    const tx = data.transactions.find((t: any) => String(t.id) === String(id));
+    if (tx) { tx.status = status; writeDb(data); }
+    return tx;
   }
 };

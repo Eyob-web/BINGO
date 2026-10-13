@@ -15,23 +15,30 @@ export class BingoRoom {
   public totalPool: number = 0;
   public cardPrice: number = 10;
   public lobbyDuration: number = 60;
+  public minCardsToStart: number = 2; // Default minimum cards
   public remainingTime: number = 60;
   private timer: NodeJS.Timeout | null = null;
 
   constructor(id: string) {
     this.id = id;
     const settings = db.getSettings();
-    this.lobbyDuration = settings.lobbyDuration;
-    this.cardPrice = settings.cardPrice;
+    this.lobbyDuration = settings.lobbyDuration || 60;
+    this.cardPrice = settings.cardPrice || 10;
+    this.minCardsToStart = settings.minCardsToStart || 2;
     this.startLobbyTimer();
   }
 
-  public updateConfig(lobbyDuration: number, cardPrice: number) {
+  public updateConfig(lobbyDuration: number, cardPrice: number, minCardsToStart: number) {
     this.lobbyDuration = lobbyDuration;
     this.cardPrice = cardPrice;
+    this.minCardsToStart = minCardsToStart;
     if (this.status === 'LOBBY') this.remainingTime = lobbyDuration;
-    db.saveSettings(lobbyDuration, cardPrice);
-    this.broadcast({ type: 'ROOM_CONFIG_UPDATED', data: { cardPrice, lobbyDuration, remainingTime: this.remainingTime } });
+    db.saveSettings(lobbyDuration, cardPrice, minCardsToStart);
+    
+    this.broadcast({ 
+      type: 'ROOM_CONFIG_UPDATED', 
+      data: { cardPrice, lobbyDuration, minCardsToStart, remainingTime: this.remainingTime } 
+    });
   }
 
   public handlePlayerJoin(userId: string, username: string, ws: WebSocket) {
@@ -92,16 +99,32 @@ export class BingoRoom {
     if (this.timer) clearInterval(this.timer);
     this.remainingTime = this.lobbyDuration;
     this.status = 'LOBBY';
+
     this.timer = setInterval(() => {
       this.remainingTime--;
       this.broadcast({ type: 'TIMER_TICK', data: { remainingTime: this.remainingTime, status: this.status } });
+      
       if (this.remainingTime <= 0) {
         clearInterval(this.timer!);
-        this.status = 'PLAYING';
-        this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.totalPool } });
-        setTimeout(() => this.resetToLobby(), 35000);
+        
+        // CHECK MINIMUM CARDS
+        let totalCardsBought = 0;
+        this.connectedClients.forEach(p => { totalCardsBought += p.selectedCards.length; });
+
+        if (totalCardsBought < this.minCardsToStart) {
+          // Restart countdown if not enough cards are bought
+          this.resetToLobby();
+        } else {
+          this.startGame();
+        }
       }
     }, 1000);
+  }
+
+  public startGame() {
+    this.status = 'PLAYING';
+    this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.totalPool } });
+    setTimeout(() => this.resetToLobby(), 35000);
   }
 
   public resetToLobby() {
