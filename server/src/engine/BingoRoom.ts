@@ -43,7 +43,7 @@ export class BingoRoom {
 
   public handlePlayerJoin(userId: string, username: string, ws: WebSocket) {
     const balance = db.getBalance(userId);
-    // Fetch their cards safely from DB so they don't lose them on reload
+    // Loads cards from database so they are never lost on reload
     const selectedCards = db.getActiveCards(userId);
     this.connectedClients.set(userId, { userId, username, ws, selectedCards });
     
@@ -83,7 +83,7 @@ export class BingoRoom {
     }
 
     db.setBalance(userId, updatedBalance);
-    db.setActiveCards(userId, cards);
+    db.setActiveCards(userId, cards); // Saves permanently
     player.selectedCards = cards;
 
     if (player.ws.readyState === WebSocket.OPEN) {
@@ -108,7 +108,7 @@ export class BingoRoom {
         const totalCardsBought = db.getAllActiveCardsCount();
 
         if (totalCardsBought < this.minCardsToStart) {
-          // Nobody (or not enough) bought cards, restart countdown silently
+          // Restart countdown quietly because not enough cards were bought
           this.resetToLobby(false); 
         } else {
           this.startGame();

@@ -39,44 +39,47 @@ export default function App() {
         data: { userId: user.id, username: user.username, first_name: user.first_name }
       }));
       pingIntervalRef.current = window.setInterval(() => {
-        if (socket.readyState === WebSocket.OPEN) {
-          socket.send(JSON.stringify({ type: 'PING' }));
-        }
+        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'PING' }));
       }, 10000);
     };
 
     socket.onmessage = (event) => {
-      const { type, data } = JSON.parse(event.data);
-      if (type === 'ROOM_STATE') {
-        setGameStatus(data.status);
-        setLobbyTime(data.remainingTime);
-        setCardPrice(data.cardPrice);
-        setTotalPot(data.totalPool);
-        setSelectedCards(data.selectedCards || []);
-        setBalance(data.balance || 0);
-      } else if (type === 'ROOM_CONFIG_UPDATED') {
-        setCardPrice(data.cardPrice);
-        setLobbyTime(data.remainingTime);
-      } else if (type === 'CARD_SELECTION_UPDATED') {
-        setSelectedCards(data.selectedCards);
-        setBalance(data.balance);
-        setTotalPot(data.totalPool);
-      } else if (type === 'TIMER_TICK') {
-        setLobbyTime(data.remainingTime);
-        setGameStatus(data.status);
-      } else if (type === 'GAME_STARTED') {
-        setGameStatus('PLAYING');
-        setTotalPot(data.totalPool);
-      } else if (type === 'ROOM_RESET') {
-        if (data.hardReset) setSelectedCards([]);
-        setGameStatus('LOBBY');
-        setLobbyTime(data.remainingTime);
-      } else if (type === 'BALANCE_UPDATED') {
-        setBalance(data.balance);
-      } else if (type === 'POOL_UPDATED') {
-        setTotalPot(data.totalPool);
-      } else if (type === 'ERROR') {
-        alert(data.message);
+      try {
+        const { type, data } = JSON.parse(event.data);
+        
+        if (type === 'ROOM_STATE') {
+          setGameStatus(data.status);
+          setLobbyTime(data.remainingTime);
+          setCardPrice(data.cardPrice);
+          setTotalPot(data.totalPool);
+          setSelectedCards(data.selectedCards ? [...data.selectedCards] : []);
+          setBalance(data.balance || 0);
+        } else if (type === 'ROOM_CONFIG_UPDATED') {
+          setCardPrice(data.cardPrice);
+          setLobbyTime(data.remainingTime);
+        } else if (type === 'CARD_SELECTION_UPDATED') {
+          setSelectedCards(data.selectedCards ? [...data.selectedCards] : []);
+          setBalance(data.balance);
+          setTotalPot(data.totalPool);
+        } else if (type === 'TIMER_TICK') {
+          setLobbyTime(data.remainingTime);
+          setGameStatus(data.status);
+        } else if (type === 'GAME_STARTED') {
+          setGameStatus('PLAYING');
+          setTotalPot(data.totalPool);
+        } else if (type === 'ROOM_RESET') {
+          if (data.hardReset) setSelectedCards([]);
+          setGameStatus('LOBBY');
+          setLobbyTime(data.remainingTime);
+        } else if (type === 'BALANCE_UPDATED') {
+          setBalance(data.balance);
+        } else if (type === 'POOL_UPDATED') {
+          setTotalPot(data.totalPool);
+        } else if (type === 'ERROR') {
+          alert(data.message);
+        }
+      } catch (err) {
+        console.error("WebSocket parsing error:", err);
       }
     };
 
@@ -104,9 +107,7 @@ export default function App() {
     await fetch('https://hagere-bingo-server.onrender.com/api/wallet/deposit', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: user.id, username: user.username, amount, paymentMethod: methodId, transactionRef: transactionId, screenshot: screenshotBase64
-      }),
+      body: JSON.stringify({ userId: user.id, username: user.username, amount, paymentMethod: methodId, transactionRef: transactionId, screenshot: screenshotBase64 }),
     });
     alert("Deposit request sent to admin!");
   };
@@ -116,43 +117,30 @@ export default function App() {
     await fetch('https://hagere-bingo-server.onrender.com/api/wallet/withdraw', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId: user.id, username: user.username, amount, paymentMethod: methodId, accountDetails
-      }),
+      body: JSON.stringify({ userId: user.id, username: user.username, amount, paymentMethod: methodId, accountDetails }),
     });
     alert("Withdrawal request sent to admin!");
   };
 
   return (
     <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20">
-      
       <TopHeader 
-        {...({ 
-          isConnected, 
-          balance, 
-          onOpenWallet: () => setIsWalletOpen(true) 
-        } as any)} 
+        {...({ isConnected, balance, onOpenWallet: () => setIsWalletOpen(true) } as any)} 
       />
       
       {gameStatus === 'LOBBY' ? (
         <LobbyView 
           {...({ 
-            remainingTime: lobbyTime, 
-            countdown: lobbyTime, 
-            time: lobbyTime,
-            cardPrice,
-            totalPot,
-            selectedCards,
+            remainingTime: lobbyTime, countdown: lobbyTime, time: lobbyTime,
+            cardPrice, price: cardPrice,
+            totalPot, pot: totalPot,
+            selectedCards: selectedCards || [], cards: selectedCards || [], myCards: selectedCards || [],
             onSelectCard: handleSelectCard
           } as any)}
         />
       ) : (
         <LiveGameView 
-          {...({ 
-            totalPot, 
-            pot: totalPot, 
-            selectedCards 
-          } as any)} 
+          {...({ totalPot, pot: totalPot, selectedCards: selectedCards || [], cards: selectedCards || [] } as any)} 
         />
       )}
 

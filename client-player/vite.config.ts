@@ -8,8 +8,7 @@ export default defineConfig({
     transformer: 'lightningcss',
     lightningcss: {
       targets: {
-        // Forces Tailwind v4 to convert modern CSS into standard RGB for Mac Telegram Desktop
-        safari: (13 << 16) 
+        safari: (13 << 16) // Forces CSS compatibility for Mac Telegram Desktop
       }
     }
   },

@@ -63,7 +63,6 @@ export const db = {
     if (tx) { tx.status = status; writeDb(data); }
     return tx;
   },
-  // Persist cards during reconnects
   getActiveCards: (userId: string | number) => readDb().activeRoundCards[String(userId)] || [],
   setActiveCards: (userId: string | number, cards: number[]) => {
     const data = readDb();
@@ -81,7 +80,6 @@ export const db = {
       Object.values(data.activeRoundCards).forEach((arr: any) => { count += arr.length; });
       return count;
   },
-  // Advanced Admin Stats
   getStats: () => {
     const data = readDb();
     const totalUsers = Object.keys(data.balances).length;
