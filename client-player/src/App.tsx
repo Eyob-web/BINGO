@@ -14,7 +14,6 @@ class ErrorBoundary extends React.Component<any, any> {
       return (
         <div className="p-6 bg-[#0A0D14] text-white min-h-screen font-mono text-xs overflow-auto">
           <h2 className="text-xl font-bold text-red-500 mb-4">UI Render Error Prevented</h2>
-          <p className="mb-4 text-gray-400">The app prevented a black screen crash caused by missing data.</p>
           <pre className="bg-black p-4 rounded border border-red-500/30 text-red-400">{this.state.error?.message}</pre>
           <pre className="mt-4 bg-gray-900 p-4 rounded text-gray-500 overflow-x-auto">{this.state.error?.stack}</pre>
         </div>
@@ -23,6 +22,24 @@ class ErrorBoundary extends React.Component<any, any> {
     return this.props.children;
   }
 }
+
+// Generates a standard 5x5 Bingo Grid for the LiveGameView
+const generateBingoGrid = () => {
+  const getCol = (min: number, max: number) => {
+    const nums = new Set<number>();
+    while (nums.size < 5) nums.add(Math.floor(Math.random() * (max - min + 1)) + min);
+    return Array.from(nums);
+  };
+  const b = getCol(1, 15);
+  const i = getCol(16, 30);
+  const n = getCol(31, 45); n[2] = 0; // Free space in center
+  const g = getCol(46, 60);
+  const o = getCol(61, 75);
+  
+  const grid = [];
+  for (let r = 0; r < 5; r++) grid.push([b[r], i[r], n[r], g[r], o[r]]);
+  return grid;
+};
 
 export default function App() {
   const [user, setUser] = useState<any>(null);
@@ -36,29 +53,22 @@ export default function App() {
   
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
   const [takenCards, setTakenCards] = useState<number[]>([]);
-  const [players, setPlayers] = useState<any[]>([]);
   const [drawnNumbers, setDrawnNumbers] = useState<number[]>([]);
   
   const [balance, setBalance] = useState(0);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const pingIntervalRef = useRef<number | null>(null);
 
-  // Creates the 600 array
-  const masterCardList = Array.from({ length: 600 }, (_, i) => i + 1);
-
   useEffect(() => {
     if (WebApp) {
       try {
         WebApp.ready();
         WebApp.expand();
-        const twaUser = WebApp.initDataUnsafe?.user;
-        if (twaUser) {
-          setUser(twaUser);
+        if (WebApp.initDataUnsafe?.user) {
+          setUser(WebApp.initDataUnsafe.user);
           return;
         }
-      } catch (e) {
-        console.error("WebApp Init Error:", e);
-      }
+      } catch (e) {}
     }
     setUser({ id: 'DemoUser_' + Math.floor(Math.random() * 10000), username: 'DemoUser' });
   }, []);
@@ -110,8 +120,6 @@ export default function App() {
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
           } else if (type === 'NUMBER_DRAWN') {
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
-          } else if (type === 'PLAYERS_UPDATED') {
-            setPlayers(Array.isArray(data.players) ? data.players : []);
           } else if (type === 'POOL_UPDATED') {
             setTotalPot(data.totalPool || 0);
             setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
@@ -125,7 +133,7 @@ export default function App() {
           } else if (type === 'ERROR') {
             alert(data.message);
           }
-        } catch (err) { console.error(err); }
+        } catch (err) {}
       };
 
       socket.onclose = () => {
@@ -171,23 +179,6 @@ export default function App() {
     alert("Withdrawal request sent to admin!");
   };
 
-  const safeProps = {
-    remainingTime: lobbyTime || 0, countdown: lobbyTime || 0, time: lobbyTime || 0,
-    cardPrice: cardPrice || 10, price: cardPrice || 10,
-    totalPot: totalPot || 0, pot: totalPot || 0, balance: balance || 0,
-    
-    // THIS FIXES THE CRASH: Passes the 600 cards to the UI
-    cards: masterCardList, allCards: masterCardList, bingoCards: masterCardList,
-    
-    selectedCards: selectedCards || [], myCards: selectedCards || [], userCards: selectedCards || [],
-    takenCards: takenCards || [], bookedCards: takenCards || [], disabledCards: takenCards || [], soldCards: takenCards || [], occupiedCards: takenCards || [],
-    players: players || [], activePlayers: players || [], users: players || [], connectedClients: players || [],
-    calledNumbers: drawnNumbers || [], drawnNumbers: drawnNumbers || [], numbers: drawnNumbers || [],
-    winners: [], history: [], transactions: [],
-    
-    user: user || {},
-  };
-
   return (
     <ErrorBoundary>
       <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20">
@@ -197,12 +188,22 @@ export default function App() {
         
         {gameStatus === 'LOBBY' ? (
           <LobbyView 
-            {...safeProps as any}
-            onSelectCard={handleSelectCard}
+            currentUserId={user?.id || 0}
+            timeRemaining={lobbyTime || 0}
+            roomStatus={gameStatus as any}
+            totalPool={totalPot || 0}
+            stakeAmount={cardPrice || 10}
+            selectedCardIds={selectedCards || []}
+            lockedCards={(takenCards || []).map(id => ({ cardId: id, userId: 0, username: 'Taken' }))}
+            walletBalance={balance || 0}
+            onOpenWallet={() => setIsWalletOpen(true)}
+            onToggleCard={handleSelectCard}
           />
         ) : (
           <LiveGameView 
-            {...safeProps as any} 
+            drawnNumbers={drawnNumbers || []}
+            lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
+            myCards={(selectedCards || []).map(id => ({ cardId: id, grid: generateBingoGrid() }))}
           />
         )}
 
