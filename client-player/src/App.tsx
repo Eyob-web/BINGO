@@ -31,7 +31,7 @@ export default function App() {
   const [isConnected, setIsConnected] = useState(false);
 
   const socketRef = useRef<WebSocket | null>(null);
-  const pingIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const pingIntervalRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (authLoading || !user) return;
@@ -40,16 +40,16 @@ export default function App() {
       const ws = new WebSocket(WS_URL);
       socketRef.current = ws;
 
-      ws.onopen = () => {
+ws.onopen = () => {
         setIsConnected(true);
         // Authenticate with user details
         ws.send(
           JSON.stringify({
             type: 'AUTH',
             data: {
-              userId: user.id,
-              username: user.username,
-              first_name: user.first_name,
+              userId: user!.id,
+              username: user!.username,
+              first_name: user!.first_name,
             },
           })
         );
@@ -67,7 +67,7 @@ export default function App() {
         const { type, data } = JSON.parse(event.data);
       
         if (type === 'ROOM_STATE') {
-          // Update your states based on your original variable names
+          setGameStatus(data.status); // <--- Add this line
           setLobbyTime(data.remainingTime);
           setCardPrice(data.cardPrice);
           setTotalPot(data.totalPool);
@@ -88,6 +88,7 @@ export default function App() {
       
         if (type === 'TIMER_TICK') {
           setLobbyTime(data.remainingTime);
+          setGameStatus(data.status); // <--- Add this line
         }
       
         if (type === 'ERROR') {
@@ -134,7 +135,7 @@ export default function App() {
     );
   };
 
-  const handleDeposit = async (amount: number, methodId: string, transactionId: string) => {
+  const handleDeposit = async (amount: number, methodId: string, transactionId: string, screenshotBase64?: string) => {
     if (!user) return;
     await fetch(`${API_BASE}/api/wallet/deposit`, {
       method: 'POST',
@@ -145,8 +146,10 @@ export default function App() {
         amount,
         paymentMethod: methodId,
         transactionRef: transactionId,
+        screenshot: screenshotBase64, // Pushes screenshot to backend
       }),
     });
+    alert("Deposit request sent to admin!");
   };
 
   const handleWithdraw = async (amount: number, methodId: string, accountDetails: string) => {
