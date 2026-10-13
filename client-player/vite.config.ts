@@ -1,11 +1,12 @@
-import { defineConfig } from 'vite';
-import react from '@vitejs/plugin-react';
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
 
+// https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
   build: {
-    // Forces CSS to be compatible with Mac Telegram WebView
-    cssTarget: ['chrome61', 'safari11'],
-    target: ['es2020', 'safari11'],
+    // Specifically target old Safari (Mac Telegram WebView uses this engine)
+    cssTarget: 'safari11', 
+    target: ['es2020', 'safari11']
   }
-});
+})
