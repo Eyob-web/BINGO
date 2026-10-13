@@ -1,11 +1,13 @@
 import React, { useEffect, useState, useRef } from 'react';
-import WebApp from '@twa-dev/sdk';
 import { LobbyView } from './components/LobbyView';
 import { LiveGameView } from './components/LivegameView';
 import { TopHeader } from './components/TopHeader';
 import { WalletDrawer } from './components/WalletDrawer';
 
-// Catches UI crashes to prevent the "Black Screen of Death"
+// 1. SAFE TELEGRAM INIT: Bypasses the buggy @twa-dev/sdk package entirely
+const WebApp = (window as any).Telegram?.WebApp;
+
+// 2. ERROR BOUNDARY: Prevents the "Black Screen" if UI is missing data
 class ErrorBoundary extends React.Component<any, any> {
   constructor(props: any) { super(props); this.state = { hasError: false, error: null }; }
   static getDerivedStateFromError(error: any) { return { hasError: true, error }; }
@@ -34,6 +36,7 @@ export default function App() {
   const [cardPrice, setCardPrice] = useState(10);
   const [totalPot, setTotalPot] = useState(0);
   
+  // 3. STRICT ARRAYS: Prevents the .forEach() crash
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
   const [takenCards, setTakenCards] = useState<number[]>([]);
   const [players, setPlayers] = useState<any[]>([]);
@@ -43,15 +46,22 @@ export default function App() {
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const pingIntervalRef = useRef<number | null>(null);
 
-  // Provides exactly 600 cards so LobbyView's .forEach or .map never crashes!
-  const masterCardList = Array.from({ length: 600 }, (_, i) => i + 1);
-
   useEffect(() => {
-    WebApp.ready();
-    WebApp.expand();
-    const twaUser = WebApp.initDataUnsafe?.user;
-    if (twaUser) setUser(twaUser);
-    else setUser({ id: 'DemoUser_' + Math.floor(Math.random() * 10000), username: 'DemoUser' });
+    if (WebApp) {
+      try {
+        WebApp.ready();
+        WebApp.expand();
+        const twaUser = WebApp.initDataUnsafe?.user;
+        if (twaUser) {
+          setUser(twaUser);
+          return;
+        }
+      } catch (e) {
+        console.error("WebApp Init Error:", e);
+      }
+    }
+    // Fallback for browser testing
+    setUser({ id: 'DemoUser_' + Math.floor(Math.random() * 10000), username: 'DemoUser' });
   }, []);
 
   useEffect(() => {
@@ -80,6 +90,7 @@ export default function App() {
             setLobbyTime(data.remainingTime || 0);
             setCardPrice(data.cardPrice || 10);
             setTotalPot(data.totalPool || 0);
+            // CRITICAL FIX: Forces arrays so .forEach NEVER crashes
             setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []);
             setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
@@ -162,6 +173,21 @@ export default function App() {
     alert("Withdrawal request sent to admin!");
   };
 
+  // Maps all expected prop names so your original components never lack data
+  const safeProps = {
+    remainingTime: lobbyTime || 0, countdown: lobbyTime || 0, time: lobbyTime || 0,
+    cardPrice: cardPrice || 10, price: cardPrice || 10,
+    totalPot: totalPot || 0, pot: totalPot || 0, balance: balance || 0,
+    
+    selectedCards: selectedCards || [], myCards: selectedCards || [], userCards: selectedCards || [],
+    takenCards: takenCards || [], bookedCards: takenCards || [], disabledCards: takenCards || [], soldCards: takenCards || [], occupiedCards: takenCards || [],
+    players: players || [], activePlayers: players || [], users: players || [], connectedClients: players || [],
+    calledNumbers: drawnNumbers || [], drawnNumbers: drawnNumbers || [], numbers: drawnNumbers || [],
+    winners: [], history: [], transactions: [],
+    
+    user: user || {},
+  };
+
   return (
     <ErrorBoundary>
       <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20">
@@ -171,33 +197,12 @@ export default function App() {
         
         {gameStatus === 'LOBBY' ? (
           <LobbyView 
-            {...({ 
-              remainingTime: lobbyTime || 0, countdown: lobbyTime || 0, time: lobbyTime || 0,
-              cardPrice: cardPrice || 10, price: cardPrice || 10,
-              totalPot: totalPot || 0, pot: totalPot || 0, balance: balance || 0,
-              
-              cards: masterCardList, allCards: masterCardList, bingoCards: masterCardList,
-              
-              selectedCards: selectedCards || [], myCards: selectedCards || [], userCards: selectedCards || [],
-              takenCards: takenCards || [], bookedCards: takenCards || [], disabledCards: takenCards || [], soldCards: takenCards || [], occupiedCards: takenCards || [],
-              players: players || [], activePlayers: players || [], users: players || [], connectedClients: players || [],
-              calledNumbers: drawnNumbers || [], drawnNumbers: drawnNumbers || [], numbers: drawnNumbers || [],
-              winners: [], history: [], transactions: [], user: user || {},
-              
-              onSelectCard: handleSelectCard
-            } as any)}
+            {...safeProps as any}
+            onSelectCard={handleSelectCard}
           />
         ) : (
           <LiveGameView 
-            {...({ 
-              totalPot: totalPot || 0, pot: totalPot || 0, 
-              cards: masterCardList,
-              selectedCards: selectedCards || [], myCards: selectedCards || [],
-              takenCards: takenCards || [], bookedCards: takenCards || [],
-              players: players || [], activePlayers: players || [], users: players || [], connectedClients: players || [],
-              calledNumbers: drawnNumbers || [], drawnNumbers: drawnNumbers || [], numbers: drawnNumbers || [],
-              winners: [], user: user || {} 
-            } as any)} 
+            {...safeProps as any} 
           />
         )}
 
