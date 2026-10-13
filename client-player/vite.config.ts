@@ -8,12 +8,13 @@ export default defineConfig({
     transformer: 'lightningcss',
     lightningcss: {
       targets: {
-        safari: (13 << 16) // Forces CSS compatibility for Mac Telegram Desktop
+        safari: (12 << 16), // Downlevel to older Safari
+        chrome: (70 << 16)  // Downlevel to older Chrome Webview
       }
     }
   },
   build: {
     cssMinify: 'lightningcss',
-    target: ['es2020', 'safari13']
+    target: ['es2015', 'safari12', 'chrome70']
   }
 });

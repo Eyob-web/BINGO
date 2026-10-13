@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Users, DollarSign, Clock, RotateCcw, Settings, CreditCard, Plus, Trash2, Check, X } from 'lucide-react';
+import { Users, DollarSign, Clock, RotateCcw, Settings, CreditCard, Plus, Trash2, Check, X, History, TrendingUp } from 'lucide-react';
 
 const API_BASE = 'https://hagere-bingo-server.onrender.com';
 
@@ -15,7 +15,6 @@ export default function AdminApp() {
   const [history, setHistory] = useState<any[]>([]);
   const [paymentAccounts, setPaymentAccounts] = useState<any[]>([]);
 
-  // Use strings for inputs to prevent typing bugs, convert to Number on submit
   const [lobbyDuration, setLobbyDuration] = useState<string | number>(60);
   const [stakePerCard, setStakePerCard] = useState<string | number>(10);
   const [minCards, setMinCards] = useState<string | number>(2);
@@ -23,15 +22,28 @@ export default function AdminApp() {
   const [newAccount, setNewAccount] = useState({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
   const [viewImage, setViewImage] = useState<string | null>(null);
 
-  const loadData = async () => {
+  // FETCH CONFIG ONCE SO IT DOESNT OVERWRITE YOUR TYPING
+  const loadConfigOnce = async () => {
     try {
-      const [statsRes, playersRes, txRes, histRes, payRes, cfgRes] = await Promise.all([
+      const cfgRes = await fetch(`${API_BASE}/api/admin/config`);
+      if (cfgRes.ok) {
+        const d = await cfgRes.json();
+        setLobbyDuration(d.lobbyDuration);
+        setStakePerCard(d.cardPrice);
+        setMinCards(d.minCardsToStart || 2);
+      }
+    } catch (e) { console.error('Config loading error:', e); }
+  };
+
+  // FETCH LIVE STATS EVERY 3 SECONDS
+  const loadLiveStats = async () => {
+    try {
+      const [statsRes, playersRes, txRes, histRes, payRes] = await Promise.all([
         fetch(`${API_BASE}/api/admin/stats`),
         fetch(`${API_BASE}/api/admin/players`),
         fetch(`${API_BASE}/api/admin/transactions/pending`),
         fetch(`${API_BASE}/api/admin/transactions/history`),
-        fetch(`${API_BASE}/api/payment-methods`),
-        fetch(`${API_BASE}/api/admin/config`),
+        fetch(`${API_BASE}/api/payment-methods`)
       ]);
 
       if (statsRes.ok) setStats(await statsRes.json());
@@ -39,23 +51,18 @@ export default function AdminApp() {
       if (txRes.ok) setTransactions((await txRes.json()).transactions || []);
       if (histRes.ok) setHistory((await histRes.json()).transactions || []);
       if (payRes.ok) setPaymentAccounts((await payRes.json()).accounts || []);
-      if (cfgRes.ok) {
-        const d = await cfgRes.json();
-        setLobbyDuration(d.lobbyDuration);
-        setStakePerCard(d.cardPrice);
-        setMinCards(d.minCardsToStart || 2);
-      }
     } catch (e) { console.error('Data loading error:', e); }
   };
 
   useEffect(() => {
-    loadData();
-    const interval = setInterval(loadData, 3000);
+    loadConfigOnce();
+    loadLiveStats();
+    const interval = setInterval(loadLiveStats, 3000);
     return () => clearInterval(interval);
   }, []);
 
   const handleSaveSettings = async (e: React.FormEvent) => {
-    e.preventDefault();
+    e.preventDefault(); // Prevents page reload
     try {
       const res = await fetch(`${API_BASE}/api/admin/config`, {
         method: 'POST',
@@ -66,19 +73,14 @@ export default function AdminApp() {
           minCardsToStart: Number(minCards) 
         }),
       });
-      if (res.ok) {
-        alert('Game Settings Saved Successfully!');
-        loadData();
-      } else {
-        alert('Failed to save settings.');
-      }
+      if (res.ok) alert('Game Settings Saved Successfully!');
+      else alert('Failed to save settings to the server.');
     } catch (err) { alert('Network error while saving.'); }
   };
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAccount.provider || !newAccount.accountNumber) return alert("Fill in the required fields");
-    
     try {
       const res = await fetch(`${API_BASE}/api/admin/payment-methods`, {
         method: 'POST',
@@ -87,7 +89,7 @@ export default function AdminApp() {
       });
       if (res.ok) {
         setNewAccount({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
-        loadData();
+        loadLiveStats();
         alert('Payment method added!');
       }
     } catch (err) { alert('Network error adding account.'); }
@@ -96,20 +98,20 @@ export default function AdminApp() {
   const handleDeleteAccount = async (id: string) => {
     if (confirm('Delete this payment method?')) {
       await fetch(`${API_BASE}/api/admin/payment-methods/${id}`, { method: 'DELETE' });
-      loadData();
+      loadLiveStats();
     }
   };
 
   const handleTxAction = async (id: string, action: 'approve' | 'reject') => {
     await fetch(`${API_BASE}/api/admin/transactions/${id}/${action}`, { method: 'POST' });
-    loadData();
+    loadLiveStats();
   };
 
   return (
     <div className="min-h-screen bg-[#0A0D14] text-white p-6 font-sans">
       <div className="max-w-7xl mx-auto space-y-6">
         
-        {/* HEADER */}
+        {/* HEADER & TABS */}
         <div className="flex flex-col md:flex-row justify-between items-start md:items-center bg-[#111726] p-4 rounded-xl border border-[#1E293B] gap-4">
           <div className="flex flex-col md:flex-row items-start md:items-center md:space-x-6 gap-4">
             <div>
@@ -160,7 +162,7 @@ export default function AdminApp() {
               </div>
             </div>
 
-            {/* SETTINGS FORM */}
+            {/* SETTINGS FORM - Fixed ID and Name attributes to remove browser warnings */}
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-4">
               <div className="flex items-center space-x-2 text-amber-400">
                 <Settings className="w-4 h-4" />
@@ -168,16 +170,16 @@ export default function AdminApp() {
               </div>
               <form onSubmit={handleSaveSettings} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
                 <div>
-                  <label htmlFor="duration" className="text-xs text-gray-400 block mb-1">Lobby Countdown (Secs)</label>
-                  <input id="duration" name="duration" type="number" value={lobbyDuration} onChange={(e) => setLobbyDuration(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
+                  <label htmlFor="inputDuration" className="text-xs text-gray-400 block mb-1">Lobby Countdown (Secs)</label>
+                  <input id="inputDuration" name="inputDuration" type="number" value={lobbyDuration} onChange={(e) => setLobbyDuration(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
                 </div>
                 <div>
-                  <label htmlFor="price" className="text-xs text-gray-400 block mb-1">Stake / Card Price (ETB)</label>
-                  <input id="price" name="price" type="number" value={stakePerCard} onChange={(e) => setStakePerCard(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
+                  <label htmlFor="inputPrice" className="text-xs text-gray-400 block mb-1">Stake / Card Price (ETB)</label>
+                  <input id="inputPrice" name="inputPrice" type="number" value={stakePerCard} onChange={(e) => setStakePerCard(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
                 </div>
                 <div>
-                  <label htmlFor="mincards" className="text-xs text-gray-400 block mb-1">Minimum Cards to Start Game</label>
-                  <input id="mincards" name="mincards" type="number" value={minCards} onChange={(e) => setMinCards(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
+                  <label htmlFor="inputMinCards" className="text-xs text-gray-400 block mb-1">Minimum Cards to Start Game</label>
+                  <input id="inputMinCards" name="inputMinCards" type="number" value={minCards} onChange={(e) => setMinCards(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg px-3 py-2 text-sm text-white" required />
                 </div>
                 <button type="submit" className="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-black font-bold rounded-lg text-sm">
                   Apply Settings
