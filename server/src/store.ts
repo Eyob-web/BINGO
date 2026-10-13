@@ -8,6 +8,7 @@ export interface StoredData {
   settings: { lobbyDuration: number; cardPrice: number; minCardsToStart: number; };
   paymentAccounts: Array<any>;
   transactions: Array<any>;
+  activeRoundCards: Record<string, number[]>; // Saves selected cards persistently
 }
 
 const DEFAULT_DATA: StoredData = {
@@ -15,12 +16,15 @@ const DEFAULT_DATA: StoredData = {
   settings: { lobbyDuration: 60, cardPrice: 10, minCardsToStart: 2 },
   paymentAccounts: [],
   transactions: [],
+  activeRoundCards: {},
 };
 
 function readDb(): StoredData {
   try {
     if (!fs.existsSync(DB_FILE)) return DEFAULT_DATA;
-    return JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    const data = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    if (!data.activeRoundCards) data.activeRoundCards = {};
+    return data;
   } catch { return DEFAULT_DATA; }
 }
 
@@ -38,14 +42,10 @@ export const db = {
   getSettings: () => readDb().settings || DEFAULT_DATA.settings,
   saveSettings: (lobbyDuration: number, cardPrice: number, minCardsToStart: number) => {
     const data = readDb();
-    data.settings = { 
-      lobbyDuration: Number(lobbyDuration), 
-      cardPrice: Number(cardPrice), 
-      minCardsToStart: Number(minCardsToStart) 
-    };
+    data.settings = { lobbyDuration: Number(lobbyDuration), cardPrice: Number(cardPrice), minCardsToStart: Number(minCardsToStart) };
     writeDb(data);
   },
-  getPaymentAccounts: () => readDb().paymentAccounts || DEFAULT_DATA.paymentAccounts,
+  getPaymentAccounts: () => readDb().paymentAccounts || [],
   savePaymentAccounts: (accounts: any[]) => {
     const data = readDb();
     data.paymentAccounts = accounts;
@@ -62,5 +62,44 @@ export const db = {
     const tx = data.transactions.find((t: any) => String(t.id) === String(id));
     if (tx) { tx.status = status; writeDb(data); }
     return tx;
+  },
+  // Persist cards during reconnects
+  getActiveCards: (userId: string | number) => readDb().activeRoundCards[String(userId)] || [],
+  setActiveCards: (userId: string | number, cards: number[]) => {
+    const data = readDb();
+    data.activeRoundCards[String(userId)] = cards;
+    writeDb(data);
+  },
+  clearAllActiveCards: () => {
+    const data = readDb();
+    data.activeRoundCards = {};
+    writeDb(data);
+  },
+  getAllActiveCardsCount: () => {
+      const data = readDb();
+      let count = 0;
+      Object.values(data.activeRoundCards).forEach((arr: any) => { count += arr.length; });
+      return count;
+  },
+  // Advanced Admin Stats
+  getStats: () => {
+    const data = readDb();
+    const totalUsers = Object.keys(data.balances).length;
+    let depToday = 0, withToday = 0, depAll = 0, withAll = 0;
+    const today = new Date().toISOString().split('T')[0];
+    
+    (data.transactions || []).forEach(tx => {
+      if (tx.status === 'APPROVED') {
+        const isToday = tx.createdAt?.startsWith(today);
+        if (tx.type === 'DEPOSIT') {
+          depAll += tx.amount;
+          if (isToday) depToday += tx.amount;
+        } else if (tx.type === 'WITHDRAW') {
+          withAll += tx.amount;
+          if (isToday) withToday += tx.amount;
+        }
+      }
+    });
+    return { totalUsers, depToday, withToday, depAll, withAll };
   }
 };
