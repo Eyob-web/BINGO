@@ -8,13 +8,14 @@ export default defineConfig({
     transformer: 'lightningcss',
     lightningcss: {
       targets: {
-        safari: (12 << 16), // Downlevel to older Safari
-        chrome: (70 << 16)  // Downlevel to older Chrome Webview
+        safari: (11 << 16), // Force older Safari compat for Mac Telegram
+        chrome: (60 << 16),
+        ios_saf: (11 << 16)
       }
     }
   },
   build: {
     cssMinify: 'lightningcss',
-    target: ['es2015', 'safari12', 'chrome70']
+    target: ['es2015', 'safari11', 'chrome60']
   }
 });

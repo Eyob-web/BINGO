@@ -15,7 +15,7 @@ export default function App() {
   const [cardPrice, setCardPrice] = useState(10);
   const [totalPot, setTotalPot] = useState(0);
   
-  // Arrays mapped to [] to prevent .forEach crashes
+  // Safe Fallback Arrays
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
   const [players, setPlayers] = useState<any[]>([]);
   const [drawnNumbers, setDrawnNumbers] = useState<number[]>([]);
@@ -34,74 +34,85 @@ export default function App() {
 
   useEffect(() => {
     if (!user) return;
-    const socket = new WebSocket('wss://hagere-bingo-server.onrender.com');
 
-    socket.onopen = () => {
-      setIsConnected(true);
-      socket.send(JSON.stringify({
-        type: 'AUTH',
-        data: { userId: user.id, username: user.username, first_name: user.first_name }
-      }));
-      pingIntervalRef.current = window.setInterval(() => {
-        if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'PING' }));
-      }, 10000);
-    };
+    let socket: WebSocket;
+    let isMounted = true;
 
-    socket.onmessage = (event) => {
-      try {
-        const { type, data } = JSON.parse(event.data);
-        
-        if (type === 'ROOM_STATE') {
-          setGameStatus(data.status || 'LOBBY');
-          setLobbyTime(data.remainingTime || 0);
-          setCardPrice(data.cardPrice || 10);
-          setTotalPot(data.totalPool || 0);
-          setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []);
-          setBalance(data.balance || 0);
-        } else if (type === 'ROOM_CONFIG_UPDATED') {
-          setCardPrice(data.cardPrice || 10);
-          setLobbyTime(data.remainingTime || 0);
-        } else if (type === 'CARD_SELECTION_UPDATED') {
-          setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []);
-          setBalance(data.balance || 0);
-          setTotalPot(data.totalPool || 0);
-        } else if (type === 'TIMER_TICK') {
-          setLobbyTime(data.remainingTime || 0);
-          setGameStatus(data.status || 'LOBBY');
-        } else if (type === 'GAME_STARTED') {
-          setGameStatus('PLAYING');
-          setTotalPot(data.totalPool || 0);
-        } else if (type === 'PLAYERS_UPDATED') {
-          setPlayers(Array.isArray(data.players) ? data.players : []);
-        } else if (type === 'ROOM_RESET') {
-          if (data.hardReset) setSelectedCards([]);
-          setGameStatus('LOBBY');
-          setLobbyTime(data.remainingTime || 60);
-          setDrawnNumbers([]);
-        } else if (type === 'BALANCE_UPDATED') {
-          setBalance(data.balance || 0);
-        } else if (type === 'POOL_UPDATED') {
-          setTotalPot(data.totalPool || 0);
-        } else if (type === 'ERROR') {
-          alert(data.message);
+    const connect = () => {
+      if (!isMounted) return;
+      socket = new WebSocket('wss://hagere-bingo-server.onrender.com');
+
+      socket.onopen = () => {
+        setIsConnected(true);
+        socket.send(JSON.stringify({ type: 'AUTH', data: { userId: user.id, username: user.username, first_name: user.first_name } }));
+        pingIntervalRef.current = window.setInterval(() => {
+          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'PING' }));
+        }, 10000);
+      };
+
+      socket.onmessage = (event) => {
+        try {
+          const { type, data } = JSON.parse(event.data);
+          
+          if (type === 'ROOM_STATE') {
+            setGameStatus(data.status || 'LOBBY');
+            setLobbyTime(data.remainingTime || 0);
+            setCardPrice(data.cardPrice || 10);
+            setTotalPot(data.totalPool || 0);
+            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []);
+            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
+            setBalance(data.balance || 0);
+          } else if (type === 'ROOM_CONFIG_UPDATED') {
+            setCardPrice(data.cardPrice || 10);
+            setLobbyTime(data.remainingTime || 0);
+          } else if (type === 'CARD_SELECTION_UPDATED') {
+            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []);
+            setBalance(data.balance || 0);
+            setTotalPot(data.totalPool || 0);
+          } else if (type === 'TIMER_TICK') {
+            setLobbyTime(data.remainingTime || 0);
+            setGameStatus(data.status || 'LOBBY');
+          } else if (type === 'GAME_STARTED') {
+            setGameStatus('PLAYING');
+            setTotalPot(data.totalPool || 0);
+            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
+          } else if (type === 'NUMBER_DRAWN') {
+            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
+          } else if (type === 'PLAYERS_UPDATED') {
+            setPlayers(Array.isArray(data.players) ? data.players : []);
+          } else if (type === 'ROOM_RESET') {
+            if (data.hardReset) setSelectedCards([]);
+            setGameStatus('LOBBY');
+            setLobbyTime(data.remainingTime || 60);
+            setDrawnNumbers([]);
+          } else if (type === 'BALANCE_UPDATED') {
+            setBalance(data.balance || 0);
+          } else if (type === 'POOL_UPDATED') {
+            setTotalPot(data.totalPool || 0);
+          } else if (type === 'ERROR') {
+            alert(data.message);
+          }
+        } catch (err) {
+          console.error("WebSocket parsing error:", err);
         }
-      } catch (err) {
-        console.error("WebSocket parsing error:", err);
-      }
+      };
+
+      socket.onclose = () => {
+        setIsConnected(false);
+        if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
+        if (isMounted) setTimeout(connect, 2000);
+      };
+
+      setWs(socket);
     };
 
-    socket.onclose = () => {
-      setIsConnected(false);
-      if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
-      setTimeout(() => setWs(null), 2000);
-    };
-
-    setWs(socket);
+    connect();
     return () => {
+      isMounted = false;
       if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
-      socket.close();
+      if (socket) socket.close();
     };
-  }, [user, ws === null]);
+  }, [user]);
 
   const handleSelectCard = (cardId: number) => {
     if (ws && ws.readyState === WebSocket.OPEN) {
@@ -132,22 +143,21 @@ export default function App() {
   return (
     <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20">
       <TopHeader 
-        {...({ isConnected, balance, onOpenWallet: () => setIsWalletOpen(true) } as any)} 
+        {...({ isConnected, balance, user: user || {}, onOpenWallet: () => setIsWalletOpen(true) } as any)} 
       />
       
       {gameStatus === 'LOBBY' ? (
         <LobbyView 
           {...({ 
-            // Cover all possible prop names your original file might use
-            remainingTime: lobbyTime, countdown: lobbyTime, time: lobbyTime,
-            cardPrice, price: cardPrice,
-            totalPot, pot: totalPot,
+            remainingTime: lobbyTime || 0, countdown: lobbyTime || 0, time: lobbyTime || 0,
+            cardPrice: cardPrice || 10, price: cardPrice || 10,
+            totalPot: totalPot || 0, pot: totalPot || 0, balance: balance || 0,
             
-            // Hard fallback to [] stops the .forEach undefined crashes
+            // Absolutely prevents the .forEach crash
             selectedCards: selectedCards || [], cards: selectedCards || [], myCards: selectedCards || [], userCards: selectedCards || [],
-            players: players || [], activePlayers: players || [], users: players || [],
+            players: players || [], activePlayers: players || [], users: players || [], connectedClients: players || [],
             calledNumbers: drawnNumbers || [], drawnNumbers: drawnNumbers || [], numbers: drawnNumbers || [],
-            winners: [],
+            winners: [], history: [], transactions: [], user: user || {},
             
             onSelectCard: handleSelectCard
           } as any)}
@@ -155,11 +165,11 @@ export default function App() {
       ) : (
         <LiveGameView 
           {...({ 
-            totalPot, pot: totalPot, 
+            totalPot: totalPot || 0, pot: totalPot || 0, 
             selectedCards: selectedCards || [], cards: selectedCards || [], myCards: selectedCards || [],
-            players: players || [], activePlayers: players || [],
+            players: players || [], activePlayers: players || [], users: players || [], connectedClients: players || [],
             calledNumbers: drawnNumbers || [], drawnNumbers: drawnNumbers || [], numbers: drawnNumbers || [],
-            winners: [] 
+            winners: [], user: user || {} 
           } as any)} 
         />
       )}

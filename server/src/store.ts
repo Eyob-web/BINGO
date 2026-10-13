@@ -22,8 +22,14 @@ const DEFAULT_DATA: StoredData = {
 function readDb(): StoredData {
   try {
     if (!fs.existsSync(DB_FILE)) return DEFAULT_DATA;
-    const data = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+    const raw = fs.readFileSync(DB_FILE, 'utf8');
+    if (!raw) return DEFAULT_DATA;
+    const data = JSON.parse(raw);
     if (!data.activeRoundCards) data.activeRoundCards = {};
+    if (!data.paymentAccounts) data.paymentAccounts = [];
+    if (!data.transactions) data.transactions = [];
+    if (!data.settings) data.settings = DEFAULT_DATA.settings;
+    if (!data.balances) data.balances = {};
     return data;
   } catch { return DEFAULT_DATA; }
 }
@@ -90,11 +96,11 @@ export const db = {
       if (tx.status === 'APPROVED') {
         const isToday = tx.createdAt?.startsWith(today);
         if (tx.type === 'DEPOSIT') {
-          depAll += tx.amount;
-          if (isToday) depToday += tx.amount;
+          depAll += Number(tx.amount);
+          if (isToday) depToday += Number(tx.amount);
         } else if (tx.type === 'WITHDRAW') {
-          withAll += tx.amount;
-          if (isToday) withToday += tx.amount;
+          withAll += Number(tx.amount);
+          if (isToday) withToday += Number(tx.amount);
         }
       }
     });

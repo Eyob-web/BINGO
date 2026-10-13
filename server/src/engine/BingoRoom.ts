@@ -17,7 +17,10 @@ export class BingoRoom {
   public lobbyDuration: number = 60;
   public minCardsToStart: number = 2;
   public remainingTime: number = 60;
+  public drawnNumbers: number[] = [];
+  
   private timer: NodeJS.Timeout | null = null;
+  private gameInterval: NodeJS.Timeout | null = null;
 
   constructor(id: string) {
     this.id = id;
@@ -43,14 +46,13 @@ export class BingoRoom {
 
   public handlePlayerJoin(userId: string, username: string, ws: WebSocket) {
     const balance = db.getBalance(userId);
-    // Loads cards from database so they are never lost on reload
     const selectedCards = db.getActiveCards(userId);
     this.connectedClients.set(userId, { userId, username, ws, selectedCards });
     
     if (ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({
         type: 'ROOM_STATE',
-        data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, selectedCards, balance }
+        data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, selectedCards, drawnNumbers: this.drawnNumbers, balance }
       }));
     }
     this.broadcastPlayerList();
@@ -83,7 +85,7 @@ export class BingoRoom {
     }
 
     db.setBalance(userId, updatedBalance);
-    db.setActiveCards(userId, cards); // Saves permanently
+    db.setActiveCards(userId, cards); // Saves permanently to DB
     player.selectedCards = cards;
 
     if (player.ws.readyState === WebSocket.OPEN) {
@@ -119,13 +121,34 @@ export class BingoRoom {
 
   public startGame() {
     this.status = 'PLAYING';
-    this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.totalPool } });
-    setTimeout(() => this.resetToLobby(true), 35000);
+    this.drawnNumbers = [];
+    this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.totalPool, drawnNumbers: this.drawnNumbers } });
+    
+    let count = 0;
+    this.gameInterval = setInterval(() => {
+      let nextNum = Math.floor(Math.random() * 75) + 1;
+      while(this.drawnNumbers.includes(nextNum) && this.drawnNumbers.length < 75) {
+          nextNum = Math.floor(Math.random() * 75) + 1;
+      }
+      if (this.drawnNumbers.length < 75) {
+          this.drawnNumbers.push(nextNum);
+      }
+      
+      this.broadcast({ type: 'NUMBER_DRAWN', data: { number: nextNum, drawnNumbers: this.drawnNumbers } });
+      count++;
+      
+      if (count >= 30) { // Ends game and goes to lobby after 30 numbers are drawn
+         clearInterval(this.gameInterval!);
+         this.resetToLobby(true);
+      }
+    }, 1000);
   }
 
   public resetToLobby(hardReset: boolean = true) {
+    if (this.gameInterval) clearInterval(this.gameInterval);
     if (hardReset) {
       this.totalPool = 0;
+      this.drawnNumbers = [];
       db.clearAllActiveCards();
       this.connectedClients.forEach(p => p.selectedCards = []);
     }
