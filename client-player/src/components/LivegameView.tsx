@@ -1,4 +1,3 @@
-// client-player/src/components/LiveGameView.tsx
 import React, { useEffect, useRef, useState } from 'react';
 import { Crown, Check, Volume2, VolumeX } from 'lucide-react';
 import { numberToAmharicPhonetic, numberToAmharicFidel } from '../utils/amharicNumbers';
@@ -16,7 +15,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
 }) => {
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const announcedBallsRef = useRef<Set<number>>(new Set());
-
   const drawnSet = new Set(drawnNumbers);
 
   const getBallLetter = (n: number | null) => {
@@ -28,25 +26,31 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
     return 'O';
   };
 
-  // Audio Announcer: Speaks English Letter + Phonetic Amharic Number
+  // THIS FIXES THE AUDIO: Tries MP3 playback first for Telegram Mobile compatibility, falls back to TTS
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
     announcedBallsRef.current.add(lastBall);
 
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-
-      const letter = getBallLetter(lastBall);
-      const phoneticNumber = numberToAmharicPhonetic(lastBall);
-
-      // Phrasing with an ellipsis pause so standard TTS voices speak clearly
-      const callout = new SpeechSynthesisUtterance(`${letter}... ${phoneticNumber}`);
-      callout.lang = 'en-US';
-      callout.rate = 0.9;
-      callout.pitch = 1.0;
-
-      window.speechSynthesis.speak(callout);
+    try {
+      // Attempt to play native Python edge-tts MP3 audio (highly supported on mobile)
+      const audioFile = new Audio(`/audio/${lastBall}.mp3`);
+      audioFile.play().catch((err) => {
+        console.warn("Native audio blocked or missing, falling back to TTS:", err);
+        // Fallback to traditional Web Speech API TTS
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const letter = getBallLetter(lastBall);
+          const phoneticNumber = numberToAmharicPhonetic(lastBall);
+          const callout = new SpeechSynthesisUtterance(`${letter}... ${phoneticNumber}`);
+          callout.lang = 'en-US';
+          callout.rate = 0.9;
+          callout.pitch = 1.0;
+          window.speechSynthesis.speak(callout);
+        }
+      });
+    } catch (err) {
+      console.error("Audio playback failed", err);
     }
   }, [lastBall, isAudioMuted]);
 
@@ -64,7 +68,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
 
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#0B0F15] p-2 space-y-1.5 select-none">
-      {/* 1. Header Bar: Status, Center Ball Spotlight, and Audio Toggle */}
       <div className="flex items-center justify-between px-3 py-1.5 bg-[#121824] border border-[#222E44] rounded-xl shrink-0">
         <div className="flex items-center space-x-2">
           <span className="w-2 h-2 rounded-full bg-[#10B981] animate-ping" />
@@ -72,7 +75,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
           <span className="text-[10px] text-gray-400">({cardCount} {cardCount === 1 ? 'card' : 'cards'})</span>
         </div>
 
-        {/* Center Glowing Ball */}
         <div className="flex items-center space-x-2">
           <div className="w-9 h-9 rounded-full bg-gradient-to-b from-[#FCD34D] to-[#F59E0B] p-0.5 shadow-md shadow-[#F59E0B]/30 flex items-center justify-center text-black font-black text-sm">
             {getBallLetter(lastBall)}{lastBall || '--'}
@@ -84,7 +86,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
           )}
         </div>
 
-        {/* Drawn Counter & Mute Toggle */}
         <div className="flex items-center space-x-2">
           <span className="text-[10px] text-gray-400 font-semibold">{drawnNumbers.length}/75</span>
           <button
@@ -101,7 +102,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
         </div>
       </div>
 
-      {/* 2. Responsive Card Layout: 1, 2, or 4 Cards within One Viewport */}
       <div
         className={`flex-1 grid gap-1.5 min-h-0 ${
           cardCount === 1
@@ -118,7 +118,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
               isQuad ? 'p-1' : isMulti ? 'p-1.5' : 'p-2.5'
             }`}
           >
-            {/* Card Header Bar */}
             <div className="flex items-center justify-between px-1 mb-0.5 shrink-0">
               <span className={`font-black text-[#F59E0B] ${isQuad ? 'text-[9px]' : 'text-xs'}`}>
                 Card #{c.cardId}
@@ -128,7 +127,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
               </span>
             </div>
 
-            {/* B-I-N-G-O Letter Header */}
             <div className="grid grid-cols-5 gap-0.5 text-center font-black shrink-0 mb-0.5">
               {columns.map((col) => (
                 <div
@@ -142,7 +140,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({
               ))}
             </div>
 
-            {/* 5x5 Number Grid */}
             <div className="grid grid-cols-5 gap-0.5 flex-2 min-h-0">
               {c.grid.map((row, r) =>
                 row.map((val, colIdx) => {

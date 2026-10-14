@@ -82,11 +82,15 @@ export class BingoRoom {
     let updatedBalance = currentBalance;
 
     if (cardIndex > -1) {
+      // Removing a card
       cards.splice(cardIndex, 1);
       updatedBalance = currentBalance + this.cardPrice;
       this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
     } else {
+      // THIS FIXES THE LIMIT ON THE BACKEND
+      if (cards.length >= 4) return { success: false, error: 'Maximum 4 cards allowed per player!' };
       if (currentBalance < this.cardPrice) return { success: false, error: 'Insufficient balance!' };
+      
       const taken = this.getAllTakenCards();
       if (taken.includes(cardId)) return { success: false, error: 'Card already taken by another player!' };
 
@@ -96,7 +100,7 @@ export class BingoRoom {
     }
 
     db.setBalance(userId, updatedBalance);
-    db.setActiveCards(userId, cards); // Saves permanently to DB
+    db.setActiveCards(userId, cards);
     player.selectedCards = cards;
 
     if (player.ws.readyState === WebSocket.OPEN) {
@@ -149,7 +153,7 @@ export class BingoRoom {
          clearInterval(this.gameInterval!);
          this.resetToLobby(true);
       }
-    }, 1500); // Draws a number every 1.5 seconds
+    }, 1500);
   }
 
   public resetToLobby(hardReset: boolean = true) {

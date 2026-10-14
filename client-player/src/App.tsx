@@ -15,7 +15,6 @@ class ErrorBoundary extends React.Component<any, any> {
         <div className="p-6 bg-[#0A0D14] text-white min-h-screen font-mono text-xs overflow-auto">
           <h2 className="text-xl font-bold text-red-500 mb-4">UI Render Error Prevented</h2>
           <pre className="bg-black p-4 rounded border border-red-500/30 text-red-400">{this.state.error?.message}</pre>
-          <pre className="mt-4 bg-gray-900 p-4 rounded text-gray-500 overflow-x-auto">{this.state.error?.stack}</pre>
         </div>
       );
     }
@@ -23,7 +22,7 @@ class ErrorBoundary extends React.Component<any, any> {
   }
 }
 
-// Generates a standard 5x5 Bingo Grid for the LiveGameView
+// Generates a standard 5x5 Bingo Grid
 const generateBingoGrid = () => {
   const getCol = (min: number, max: number) => {
     const nums = new Set<number>();
@@ -58,6 +57,9 @@ export default function App() {
   const [balance, setBalance] = useState(0);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const pingIntervalRef = useRef<number | null>(null);
+
+  // Locks the generated grids in memory to prevent number swapping
+  const cardGridsRef = useRef<Record<number, number[][]>>({});
 
   useEffect(() => {
     if (WebApp) {
@@ -124,7 +126,11 @@ export default function App() {
             setTotalPot(data.totalPool || 0);
             setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'ROOM_RESET') {
-            if (data.hardReset) { setSelectedCards([]); setTakenCards([]); }
+            if (data.hardReset) { 
+              setSelectedCards([]); 
+              setTakenCards([]); 
+              cardGridsRef.current = {}; // Clears grids for the new round
+            }
             setGameStatus('LOBBY');
             setLobbyTime(data.remainingTime || 60);
             setDrawnNumbers([]);
@@ -154,6 +160,12 @@ export default function App() {
   }, [user]);
 
   const handleSelectCard = (cardId: number) => {
+    // Prevent frontend from allowing more than 4 cards
+    if (!selectedCards.includes(cardId) && selectedCards.length >= 4) {
+      alert("Maximum 4 cards allowed per player!");
+      return;
+    }
+    
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: 'SELECT_CARD', data: { cardId } }));
     }
@@ -203,7 +215,13 @@ export default function App() {
           <LiveGameView 
             drawnNumbers={drawnNumbers || []}
             lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
-            myCards={(selectedCards || []).map(id => ({ cardId: id, grid: generateBingoGrid() }))}
+            myCards={(selectedCards || []).map(id => {
+              // Checks if grid exists, if not generates it ONCE
+              if (!cardGridsRef.current[id]) {
+                cardGridsRef.current[id] = generateBingoGrid();
+              }
+              return { cardId: id, grid: cardGridsRef.current[id] };
+            })}
           />
         )}
 
