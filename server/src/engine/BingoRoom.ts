@@ -28,10 +28,7 @@ export class BingoRoom {
     this.lobbyDuration = settings.lobbyDuration || 60;
     this.cardPrice = settings.cardPrice || 10;
     this.minCardsToStart = settings.minCardsToStart || 2;
-    
-    const totalCardsBought = db.getAllActiveCardsCount();
-    this.totalPool = totalCardsBought * this.cardPrice;
-
+    this.totalPool = db.getAllActiveCardsCount() * this.cardPrice;
     this.startLobbyTimer();
   }
 
@@ -56,12 +53,8 @@ export class BingoRoom {
     const balance = db.getBalance(userId);
     const selectedCards = db.getActiveCards(userId);
     this.connectedClients.set(userId, { userId, username, ws, selectedCards });
-    
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({
-        type: 'ROOM_STATE',
-        data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, selectedCards, takenCards: this.getAllTakenCards(), drawnNumbers: this.drawnNumbers, balance }
-      }));
+      ws.send(JSON.stringify({ type: 'ROOM_STATE', data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, selectedCards, takenCards: this.getAllTakenCards(), drawnNumbers: this.drawnNumbers, balance } }));
     }
     this.broadcastPlayerList();
   }
@@ -82,17 +75,13 @@ export class BingoRoom {
     let updatedBalance = currentBalance;
 
     if (cardIndex > -1) {
-      // Removing a card
       cards.splice(cardIndex, 1);
       updatedBalance = currentBalance + this.cardPrice;
       this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
     } else {
-      // THIS FIXES THE LIMIT ON THE BACKEND
       if (cards.length >= 4) return { success: false, error: 'Maximum 4 cards allowed per player!' };
       if (currentBalance < this.cardPrice) return { success: false, error: 'Insufficient balance!' };
-      
-      const taken = this.getAllTakenCards();
-      if (taken.includes(cardId)) return { success: false, error: 'Card already taken by another player!' };
+      if (this.getAllTakenCards().includes(cardId)) return { success: false, error: 'Card already taken!' };
 
       updatedBalance = currentBalance - this.cardPrice;
       cards.push(cardId);
@@ -103,9 +92,7 @@ export class BingoRoom {
     db.setActiveCards(userId, cards);
     player.selectedCards = cards;
 
-    if (player.ws.readyState === WebSocket.OPEN) {
-      player.ws.send(JSON.stringify({ type: 'CARD_SELECTION_UPDATED', data: { selectedCards: cards, balance: updatedBalance, totalPool: this.totalPool, takenCards: this.getAllTakenCards() } }));
-    }
+    if (player.ws.readyState === WebSocket.OPEN) player.ws.send(JSON.stringify({ type: 'CARD_SELECTION_UPDATED', data: { selectedCards: cards, balance: updatedBalance, totalPool: this.totalPool, takenCards: this.getAllTakenCards() } }));
     this.broadcast({ type: 'POOL_UPDATED', data: { totalPool: this.totalPool, takenCards: this.getAllTakenCards() } });
     this.broadcastPlayerList();
     return { success: true };
@@ -122,9 +109,7 @@ export class BingoRoom {
       
       if (this.remainingTime <= 0) {
         clearInterval(this.timer!);
-        const totalCardsBought = db.getAllActiveCardsCount();
-
-        if (totalCardsBought < this.minCardsToStart) {
+        if (db.getAllActiveCardsCount() < this.minCardsToStart) {
           this.resetToLobby(false); 
         } else {
           this.startGame();
@@ -148,7 +133,6 @@ export class BingoRoom {
       
       this.broadcast({ type: 'NUMBER_DRAWN', data: { number: nextNum, drawnNumbers: this.drawnNumbers } });
       count++;
-      
       if (count >= 30) {
          clearInterval(this.gameInterval!);
          this.resetToLobby(true);
@@ -156,10 +140,26 @@ export class BingoRoom {
     }, 1500);
   }
 
+  // FIX #7: Declare Winner
+  public claimBingo(userId: string) {
+    if (this.status !== 'PLAYING') return;
+    const player = this.connectedClients.get(userId);
+    if (!player) return;
+
+    this.status = 'ENDED';
+    if (this.gameInterval) clearInterval(this.gameInterval);
+    
+    const winAmount = this.totalPool;
+    db.setBalance(userId, db.getBalance(userId) + winAmount);
+
+    this.broadcast({ type: 'GAME_OVER', data: { winnerName: player.username, winAmount } });
+    setTimeout(() => this.resetToLobby(true), 8000);
+  }
+
   public resetToLobby(hardReset: boolean = true) {
     if (this.gameInterval) clearInterval(this.gameInterval);
     if (hardReset) {
-      this.totalPool = 0;
+      this.totalPool = 0; // FIX #1: Zeroes pot out on backend
       this.drawnNumbers = [];
       db.clearAllActiveCards();
       this.connectedClients.forEach(p => p.selectedCards = []);

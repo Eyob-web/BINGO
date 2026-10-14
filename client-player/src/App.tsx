@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react';
+import { Crown } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { LiveGameView } from './components/LivegameView';
 import { TopHeader } from './components/TopHeader';
@@ -10,32 +11,28 @@ class ErrorBoundary extends React.Component<any, any> {
   constructor(props: any) { super(props); this.state = { hasError: false, error: null }; }
   static getDerivedStateFromError(error: any) { return { hasError: true, error }; }
   render() {
-    if (this.state.hasError) {
-      return (
-        <div className="p-6 bg-[#0A0D14] text-white min-h-screen font-mono text-xs overflow-auto">
-          <h2 className="text-xl font-bold text-red-500 mb-4">UI Render Error Prevented</h2>
-          <pre className="bg-black p-4 rounded border border-red-500/30 text-red-400">{this.state.error?.message}</pre>
-        </div>
-      );
-    }
+    if (this.state.hasError) return <div className="p-6 bg-[#0A0D14] text-white min-h-screen text-xs"><p className="text-red-500 font-bold">Render Error Prevented.</p></div>;
     return this.props.children;
   }
 }
 
-// Generates a standard 5x5 Bingo Grid
-const generateBingoGrid = () => {
-  const getCol = (min: number, max: number) => {
-    const nums = new Set<number>();
-    while (nums.size < 5) nums.add(Math.floor(Math.random() * (max - min + 1)) + min);
-    return Array.from(nums);
-  };
-  const b = getCol(1, 15);
-  const i = getCol(16, 30);
-  const n = getCol(31, 45); n[2] = 0; // Free space in center
-  const g = getCol(46, 60);
-  const o = getCol(61, 75);
+// FIX: Deterministic Math logic. This guarantees the grid NEVER swaps numbers
+const generateBingoGrid = (cardId: number) => {
+  let seed = cardId * 12345;
+  const random = () => { const x = Math.sin(seed++) * 10000; return x - Math.floor(x); };
   
+  const getCol = (min: number, max: number) => {
+    const nums: number[] = [];
+    const available = Array.from({length: max - min + 1}, (_, i) => min + i);
+    for(let i=0; i<5; i++) {
+       const idx = Math.floor(random() * available.length);
+       nums.push(available.splice(idx, 1)[0]);
+    }
+    return nums;
+  };
   const grid = [];
+  const b = getCol(1, 15), i = getCol(16, 30), n = getCol(31, 45), g = getCol(46, 60), o = getCol(61, 75);
+  n[2] = 0; // Free space
   for (let r = 0; r < 5; r++) grid.push([b[r], i[r], n[r], g[r], o[r]]);
   return grid;
 };
@@ -53,43 +50,35 @@ export default function App() {
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
   const [takenCards, setTakenCards] = useState<number[]>([]);
   const [drawnNumbers, setDrawnNumbers] = useState<number[]>([]);
+  const [winnerInfo, setWinnerInfo] = useState<{winnerName: string, winAmount: number} | null>(null);
   
   const [balance, setBalance] = useState(0);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const pingIntervalRef = useRef<number | null>(null);
 
-  // Locks the generated grids in memory to prevent number swapping
-  const cardGridsRef = useRef<Record<number, number[][]>>({});
-
   useEffect(() => {
+    let u = { id: 'Demo_' + Math.floor(Math.random() * 1000), username: 'Demo', first_name: 'Player' };
     if (WebApp) {
       try {
-        WebApp.ready();
-        WebApp.expand();
-        if (WebApp.initDataUnsafe?.user) {
-          setUser(WebApp.initDataUnsafe.user);
-          return;
-        }
+        WebApp.ready(); WebApp.expand();
+        if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user;
       } catch (e) {}
     }
-    setUser({ id: 'DemoUser_' + Math.floor(Math.random() * 10000), username: 'DemoUser' });
+    // FIX #5: Create display name
+    setUser({ ...u, display_name: u.first_name || u.username || 'Player' });
   }, []);
 
   useEffect(() => {
     if (!user) return;
-    let socket: WebSocket;
-    let isMounted = true;
-
+    let socket: WebSocket; let isMounted = true;
     const connect = () => {
       if (!isMounted) return;
       socket = new WebSocket('wss://hagere-bingo-server.onrender.com');
 
       socket.onopen = () => {
         setIsConnected(true);
-        socket.send(JSON.stringify({ type: 'AUTH', data: { userId: user.id, username: user.username, first_name: user.first_name } }));
-        pingIntervalRef.current = window.setInterval(() => {
-          if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'PING' }));
-        }, 10000);
+        socket.send(JSON.stringify({ type: 'AUTH', data: { userId: user.id, username: user.display_name, first_name: user.first_name } }));
+        pingIntervalRef.current = window.setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'PING' })); }, 10000);
       };
 
       socket.onmessage = (event) => {
@@ -125,13 +114,15 @@ export default function App() {
           } else if (type === 'POOL_UPDATED') {
             setTotalPot(data.totalPool || 0);
             setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
+          } else if (type === 'GAME_OVER') {
+            // FIX #7: Displays Winner Screen
+            setGameStatus('ENDED');
+            setWinnerInfo(data);
           } else if (type === 'ROOM_RESET') {
-            if (data.hardReset) { 
-              setSelectedCards([]); 
-              setTakenCards([]); 
-              cardGridsRef.current = {}; // Clears grids for the new round
-            }
+            if (data.hardReset) { setSelectedCards([]); setTakenCards([]); }
             setGameStatus('LOBBY');
+            setWinnerInfo(null);
+            setTotalPot(0); // FIX #1: Zeroes pot out on frontend
             setLobbyTime(data.remainingTime || 60);
             setDrawnNumbers([]);
           } else if (type === 'BALANCE_UPDATED') {
@@ -142,62 +133,54 @@ export default function App() {
         } catch (err) {}
       };
 
-      socket.onclose = () => {
-        setIsConnected(false);
-        if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
-        if (isMounted) setTimeout(connect, 2000);
-      };
-
+      socket.onclose = () => { setIsConnected(false); if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (isMounted) setTimeout(connect, 2000); };
       setWs(socket);
     };
 
     connect();
-    return () => {
-      isMounted = false;
-      if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
-      if (socket) socket.close();
-    };
+    return () => { isMounted = false; if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (socket) socket.close(); };
   }, [user]);
 
   const handleSelectCard = (cardId: number) => {
-    // Prevent frontend from allowing more than 4 cards
-    if (!selectedCards.includes(cardId) && selectedCards.length >= 4) {
-      alert("Maximum 4 cards allowed per player!");
-      return;
-    }
-    
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'SELECT_CARD', data: { cardId } }));
-    }
+    if (!selectedCards.includes(cardId) && selectedCards.length >= 4) return alert("Maximum 4 cards allowed per player!");
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'SELECT_CARD', data: { cardId } }));
+  };
+
+  const handleBingoWin = () => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'CLAIM_BINGO' }));
   };
 
   const handleDeposit = async (amount: number, methodId: string, transactionId: string, screenshotBase64?: string) => {
     if (!user) return;
-    await fetch('https://hagere-bingo-server.onrender.com/api/wallet/deposit', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: user.id, username: user.username, amount, paymentMethod: methodId, transactionRef: transactionId, screenshot: screenshotBase64 }),
-    });
+    await fetch('https://hagere-bingo-server.onrender.com/api/wallet/deposit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, username: user.display_name, amount, paymentMethod: methodId, transactionRef: transactionId, screenshot: screenshotBase64 }) });
     alert("Deposit request sent to admin!");
   };
 
   const handleWithdraw = async (amount: number, methodId: string, accountDetails: string) => {
     if (!user) return;
-    await fetch('https://hagere-bingo-server.onrender.com/api/wallet/withdraw', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId: user.id, username: user.username, amount, paymentMethod: methodId, accountDetails }),
-    });
+    await fetch('https://hagere-bingo-server.onrender.com/api/wallet/withdraw', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, username: user.display_name, amount, paymentMethod: methodId, accountDetails }) });
     alert("Withdrawal request sent to admin!");
   };
 
   return (
     <ErrorBoundary>
-      <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20">
-        <TopHeader 
-          {...({ isConnected, balance, user: user || {}, onOpenWallet: () => setIsWalletOpen(true) } as any)} 
-        />
+      <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20 relative">
+        <TopHeader {...({ isConnected, balance, user: user || { display_name: 'Player' }, onOpenWallet: () => setIsWalletOpen(true) } as any)} />
         
+        {/* FIX #7: WINNER MODAL */}
+        {gameStatus === 'ENDED' && winnerInfo && (
+          <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
+            <Crown className="w-24 h-24 text-amber-500 mb-4 animate-bounce" />
+            <h1 className="text-5xl font-black text-white mb-2">BINGO!</h1>
+            <p className="text-xl text-emerald-400 font-bold mb-6">{winnerInfo.winnerName} won the game!</p>
+            <div className="bg-[#182132] border border-amber-500/50 p-6 rounded-2xl shadow-xl shadow-amber-500/20">
+               <p className="text-xs text-amber-500 font-bold uppercase tracking-widest mb-2">Prize Won</p>
+               <p className="text-4xl font-black text-amber-400">{winnerInfo.winAmount} ETB</p>
+            </div>
+            <p className="mt-8 text-gray-500 animate-pulse text-xs">Restarting room...</p>
+          </div>
+        )}
+
         {gameStatus === 'LOBBY' ? (
           <LobbyView 
             currentUserId={user?.id || 0}
@@ -215,23 +198,12 @@ export default function App() {
           <LiveGameView 
             drawnNumbers={drawnNumbers || []}
             lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
-            myCards={(selectedCards || []).map(id => {
-              // Checks if grid exists, if not generates it ONCE
-              if (!cardGridsRef.current[id]) {
-                cardGridsRef.current[id] = generateBingoGrid();
-              }
-              return { cardId: id, grid: cardGridsRef.current[id] };
-            })}
+            myCards={(selectedCards || []).map(id => ({ cardId: id, grid: generateBingoGrid(id) }))}
+            onBingoWin={handleBingoWin}
           />
         )}
 
-        <WalletDrawer 
-          isOpen={isWalletOpen} 
-          onClose={() => setIsWalletOpen(false)} 
-          balance={balance} 
-          onDeposit={handleDeposit} 
-          onWithdraw={handleWithdraw} 
-        />
+        <WalletDrawer isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} onDeposit={handleDeposit} onWithdraw={handleWithdraw} />
       </div>
     </ErrorBoundary>
   );
