@@ -41,7 +41,6 @@ export default function App() {
   const [lobbyTime, setLobbyTime] = useState(60);
   const [cardPrice, setCardPrice] = useState(10);
   
-  // FIX: Tracks the deducted Net Prize Pool instead of the raw total pot
   const [prizePool, setPrizePool] = useState(0); 
   
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
@@ -52,8 +51,6 @@ export default function App() {
   const [balance, setBalance] = useState(0);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletTab, setWalletTab] = useState<'DEPOSIT' | 'WITHDRAW'>('DEPOSIT');
-  
-  // FIX: Fetches dynamic payment methods from Admin
   const [paymentMethods, setPaymentMethods] = useState<any[]>([]);
 
   const pingIntervalRef = useRef<number | null>(null);
@@ -61,41 +58,27 @@ export default function App() {
 
   useEffect(() => {
     fetch('https://hagere-bingo-server.onrender.com/api/payment-methods')
-      .then(r => r.json())
-      .then(d => setPaymentMethods(d.accounts || []))
-      .catch(e => console.error(e));
+      .then(r => r.json()).then(d => setPaymentMethods(d.accounts || [])).catch(e => console.error(e));
   }, []);
 
   useEffect(() => {
     const unlockAudio = () => {
       const audioEl = document.getElementById('global-audio-player') as HTMLAudioElement;
       if (audioEl) { audioEl.play().then(() => audioEl.pause()).catch(() => {}); }
-      if ('speechSynthesis' in window) {
-        const silentMsg = new SpeechSynthesisUtterance('');
-        silentMsg.volume = 0;
-        window.speechSynthesis.speak(silentMsg);
-      }
-      document.removeEventListener('click', unlockAudio);
-      document.removeEventListener('touchstart', unlockAudio);
+      if ('speechSynthesis' in window) { const silentMsg = new SpeechSynthesisUtterance(''); silentMsg.volume = 0; window.speechSynthesis.speak(silentMsg); }
+      document.removeEventListener('click', unlockAudio); document.removeEventListener('touchstart', unlockAudio);
     };
-    document.addEventListener('click', unlockAudio);
-    document.addEventListener('touchstart', unlockAudio);
-    return () => {
-      document.removeEventListener('click', unlockAudio);
-      document.removeEventListener('touchstart', unlockAudio);
-    };
+    document.addEventListener('click', unlockAudio); document.addEventListener('touchstart', unlockAudio);
+    return () => { document.removeEventListener('click', unlockAudio); document.removeEventListener('touchstart', unlockAudio); };
   }, []);
 
   useEffect(() => {
     let u: any = { id: 'Demo_' + Math.floor(Math.random() * 1000), first_name: 'Player' };
-    if (WebApp) {
-      try { WebApp.ready(); WebApp.expand(); if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user; } catch (e) {}
-    }
+    if (WebApp) { try { WebApp.ready(); WebApp.expand(); if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user; } catch (e) {} }
     const validName = u.username || u.first_name || 'Player';
     setUser({ ...u, username: validName, display_name: validName });
   }, []);
 
-  // AUDIO FIX: Forcefully cancels any previous speech before saying BINGO
   useEffect(() => {
     if (gameStatus === 'ENDED') {
       try {
@@ -103,10 +86,7 @@ export default function App() {
           window.speechSynthesis.cancel();
           setTimeout(() => {
              const msg = new SpeechSynthesisUtterance("BINGO! We have a winner!");
-             msg.lang = 'en-US';
-             msg.rate = 0.9;
-             msg.volume = 1;
-             window.speechSynthesis.speak(msg);
+             msg.lang = 'en-US'; msg.rate = 0.9; msg.volume = 1; window.speechSynthesis.speak(msg);
           }, 100);
         }
       } catch (e) {}
@@ -130,8 +110,7 @@ export default function App() {
         try {
           const { type, data } = JSON.parse(event.data);
           if (type === 'ROOM_STATE') {
-            setGameStatus(data.status || 'LOBBY'); setLobbyTime(data.remainingTime || 0); setCardPrice(data.cardPrice || 10); 
-            setPrizePool(data.prizePool || 0);
+            setGameStatus(data.status || 'LOBBY'); setLobbyTime(data.remainingTime || 0); setCardPrice(data.cardPrice || 10); setPrizePool(data.prizePool || 0);
             setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []); setBalance(data.balance || 0);
           } else if (type === 'ROOM_CONFIG_UPDATED') {
@@ -171,14 +150,8 @@ export default function App() {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'SELECT_CARD', data: { cardId } }));
   };
 
-  const handleBingoWin = (cardIds: number[]) => {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'CLAIM_BINGO', data: { cardIds } }));
-  };
-
-  const openWalletDirectly = (tab: 'DEPOSIT' | 'WITHDRAW') => {
-    setWalletTab(tab);
-    setIsWalletOpen(true);
-  };
+  const handleBingoWin = (cardIds: number[]) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'CLAIM_BINGO', data: { cardIds } })); };
+  const openWalletDirectly = (tab: 'DEPOSIT' | 'WITHDRAW') => { setWalletTab(tab); setIsWalletOpen(true); };
 
   const handleDeposit = async (amount: number, methodId: string, transactionId: string, screenshotBase64?: string) => {
     if (!user) return;
@@ -196,23 +169,17 @@ export default function App() {
     <ErrorBoundary>
       <audio id="global-audio-player" className="hidden" preload="auto" />
 
-      <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20 relative">
-        <TopHeader 
-           isConnected={isConnected} balance={balance} 
-           user={{ ...user, username: user?.display_name || 'Player' }} 
-           onOpenWallet={() => openWalletDirectly('DEPOSIT')} 
-           onDeposit={() => openWalletDirectly('DEPOSIT')} 
-           onAddFunds={() => openWalletDirectly('DEPOSIT')} 
-        />
+      {/* FIX #3: PC Structure layout using max-w-md and mx-auto */}
+      <div className="bg-[#0A0D14] min-h-screen max-w-md mx-auto relative text-white font-sans shadow-2xl border-x border-[#1E293B] overflow-x-hidden pb-20">
+        
+        <TopHeader isConnected={isConnected} balance={balance} user={{ ...user, username: user?.display_name || 'Player' }} onDeposit={() => openWalletDirectly('DEPOSIT')} />
         
         {gameStatus === 'ENDED' && winnerInfo && (
           <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
             <Crown className="w-24 h-24 text-amber-500 mb-4 animate-bounce" />
             <h1 className="text-5xl font-black text-white mb-2">BINGO!</h1>
             <p className="text-xl text-emerald-400 font-bold mb-2">{winnerInfo.winnerName} won the game!</p>
-            {winnerInfo.winningCards && winnerInfo.winningCards.length > 0 && (
-              <p className="text-sm text-amber-400 font-mono mb-6">Winning Card(s): {winnerInfo.winningCards.map(c => `#${c}`).join(', ')}</p>
-            )}
+            {winnerInfo.winningCards && winnerInfo.winningCards.length > 0 && <p className="text-sm text-amber-400 font-mono mb-6">Winning Card(s): {winnerInfo.winningCards.map(c => `#${c}`).join(', ')}</p>}
             <div className="bg-[#182132] border border-amber-500/50 p-6 rounded-2xl shadow-xl shadow-amber-500/20">
                <p className="text-xs text-amber-500 font-bold uppercase tracking-widest mb-2">Prize Won</p>
                <p className="text-4xl font-black text-amber-400">{winnerInfo.winAmount.toFixed(2)} ETB</p>
@@ -223,28 +190,19 @@ export default function App() {
 
         {gameStatus === 'LOBBY' ? (
           <LobbyView 
-            currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} 
-            totalPool={prizePool} // UI now strictly shows the Net Prize
-            stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []}
-            lockedCards={(takenCards || []).map(id => ({ cardId: id, userId: 0, username: 'Taken' }))}
+            currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} totalPool={prizePool}
+            stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []} lockedCards={(takenCards || []).map(id => ({ cardId: id, userId: 0, username: 'Taken' }))}
             walletBalance={balance || 0} onOpenWallet={openWalletDirectly} onToggleCard={handleSelectCard}
           />
         ) : (
           <LiveGameView 
             drawnNumbers={drawnNumbers || []} lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
-            myCards={(selectedCards || []).map(id => {
-              if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id);
-              return { cardId: id, grid: cardGridsRef.current[id] };
-            })}
+            myCards={(selectedCards || []).map(id => { if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id); return { cardId: id, grid: cardGridsRef.current[id] }; })}
             onBingoWin={handleBingoWin}
           />
         )}
 
-        <WalletDrawer 
-           isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} 
-           onDeposit={handleDeposit} onWithdraw={handleWithdraw} initialTab={walletTab} 
-           paymentMethods={paymentMethods} // Passes the Admin's methods down
-        />
+        <WalletDrawer isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} onDeposit={handleDeposit} onWithdraw={handleWithdraw} initialTab={walletTab} paymentMethods={paymentMethods} />
       </div>
     </ErrorBoundary>
   );
