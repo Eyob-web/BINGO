@@ -37,20 +37,41 @@ app.post('/api/admin/transactions/:id/:action', (req, res) => {
 });
 app.post('/api/admin/room/reset', (_req, res) => { primaryRoom.resetToLobby(true); res.json({ success: true }); });
 
+// NEW PROFILE API
+app.get('/api/user/profile/:userId', (req, res) => {
+  const profile = db.getUserProfile(req.params.userId);
+  res.json(profile);
+});
+
 // --- WEBSOCKET ENGINE ---
 const wss = new WebSocketServer({ server });
 wss.on('connection', (ws: WebSocket) => {
   let authUserId: string | null = null;
   (ws as any).isAlive = true; ws.on('pong', () => { (ws as any).isAlive = true; });
+  
   ws.on('message', (msg: string) => {
     try {
       const { type, data } = JSON.parse(msg.toString());
       if (type === 'PING') return ws.send(JSON.stringify({ type: 'PONG' }));
-      if (type === 'AUTH') { authUserId = String(data?.userId || data?.id); primaryRoom.handlePlayerJoin(authUserId, data?.username || data?.first_name || `Player`, ws); }
-      if (type === 'SELECT_CARD' && authUserId) { const r = primaryRoom.handleSelectCard(authUserId, Number(data?.cardId)); if (!r.success && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ERROR', data: { message: r.error } })); }
-      if (type === 'CLAIM_BINGO' && authUserId) { primaryRoom.claimBingo(authUserId, data?.cardIds || []); }
+      
+      if (type === 'AUTH') { 
+        authUserId = String(data?.userId || data?.id); 
+        primaryRoom.handlePlayerJoin(authUserId, data?.username || data?.first_name || `Player`, ws); 
+      }
+      
+      if (type === 'SELECT_CARD' && authUserId) { 
+        // Identifies if the player chose MAIN or BONUS balance from the frontend prompt
+        const walletType = data?.walletType === 'BONUS' ? 'BONUS' : 'MAIN';
+        const r = primaryRoom.handleSelectCard(authUserId, Number(data?.cardId), walletType); 
+        if (!r.success && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ERROR', data: { message: r.error } })); 
+      }
+      
+      if (type === 'CLAIM_BINGO' && authUserId) { 
+        primaryRoom.claimBingo(authUserId, data?.cardIds || []); 
+      }
     } catch (err) {}
   });
+  
   ws.on('close', () => { if (authUserId) { const p = primaryRoom.connectedClients.get(authUserId); if (p && p.ws === ws) primaryRoom.removePlayer(authUserId); } });
 });
 setInterval(() => { wss.clients.forEach((ws) => { if ((ws as any).isAlive === false) return ws.terminate(); (ws as any).isAlive = false; ws.ping(); }); }, 15000);
@@ -62,11 +83,35 @@ if (botToken) {
   const TelegramBot = require('node-telegram-bot-api');
   const bot = new TelegramBot(botToken, { polling: true });
 
-  bot.onText(/\/start/, (msg: any) => {
+  // DEEP LINK REFERRAL TRACKER
+  bot.onText(/\/start(?:\s+(.+))?/, async (msg: any, match: any) => {
+    const chatId = msg.chat.id;
+    const userId = String(msg.from.id);
+    const username = msg.from.username ? `@${msg.from.username}` : (msg.from.first_name || 'Player');
+
     if (msg.chat.type === 'private') {
-      db.saveChatId(msg.chat.id); 
+      db.saveChatId(chatId);
     }
-    bot.sendMessage(msg.chat.id, "👋 Welcome to Gojjo Bingo!\n\nTap the **PLAY NOW** button below to open the game.", {
+
+    const startPayload = match && match[1] ? match[1].trim() : '';
+    if (startPayload.startsWith('ref_')) {
+      const referrerId = startPayload.replace('ref_', '');
+      if (referrerId && referrerId !== userId) {
+        const registered = db.registerReferral(userId, referrerId);
+        if (registered) {
+          const reward = db.getSettings().referralBonusAmount || 20;
+          try {
+            await bot.sendMessage(
+              Number(referrerId),
+              `🎉 *Referral Reward!*\n\n${username} joined using your invite link.\n\n💰 *+${reward} ETB* bonus cash has been credited to your locked wallet! Play cards to unlock it to real cash.`,
+              { parse_mode: 'Markdown' }
+            );
+          } catch (err) {}
+        }
+      }
+    }
+
+    bot.sendMessage(chatId, "👋 Welcome to Gojjo Bingo!\n\nTap the **PLAY NOW** button below to open the game.", {
        reply_markup: { inline_keyboard: [[{ text: "🎮 PLAY NOW", web_app: { url: "https://gojobingo.vercel.app" } }]] }
     });
   });
@@ -75,15 +120,13 @@ if (botToken) {
     bot.sendMessage(msg.chat.id, "📞 Customer Support: @kirubel2005\n\nIf you have any issues with deposits or withdrawals, please contact support.");
   });
 
-  // NEW BROADCAST ENGINE: Checks both plain text and media captions
   bot.on('message', async (msg: any) => {
-    // Reads text from normal messages OR captions from photos/videos
     const content = msg.text || msg.caption || '';
     
     if (content.startsWith('/post')) {
       const parts = content.split(' ');
       const password = parts[1];
-      const actualMessage = parts.slice(2).join(' '); // Re-combines the rest of the message
+      const actualMessage = parts.slice(2).join(' ');
 
       if (password !== 'gojjoadmin') {
          return bot.sendMessage(msg.chat.id, "❌ Unauthorized. Format: /post gojjoadmin [message or image caption]");
@@ -91,13 +134,11 @@ if (botToken) {
 
       const allUsers = db.getAllChatIds();
       let sentCount = 0;
-      
       bot.sendMessage(msg.chat.id, `🚀 Broadcasting to ${allUsers.length} users...`);
       
       for (const chatId of allUsers) {
         try {
           if (msg.photo) {
-             // Gets the highest resolution version of the photo
              const photoId = msg.photo[msg.photo.length - 1].file_id;
              await bot.sendPhoto(chatId, photoId, { caption: actualMessage, parse_mode: 'Markdown' });
           } else if (msg.video) {
@@ -107,7 +148,7 @@ if (botToken) {
              await bot.sendMessage(chatId, `📢 **Update:**\n\n${actualMessage}`, { parse_mode: 'Markdown' });
           }
           sentCount++;
-        } catch (err) { /* Ignore users who blocked the bot */ }
+        } catch (err) { }
       }
       bot.sendMessage(msg.chat.id, `✅ Broadcast complete! Delivered to ${sentCount} users.`);
     }
