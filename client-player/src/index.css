@@ -1,3 +1,8 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* You can keep any custom CSS you have below these lines */
 @import "tailwindcss";
 
 html, body, #root {
