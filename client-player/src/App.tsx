@@ -169,40 +169,44 @@ export default function App() {
     <ErrorBoundary>
       <audio id="global-audio-player" className="hidden" preload="auto" />
 
-      {/* FIX #3: PC Structure layout using max-w-md and mx-auto */}
-      <div className="bg-[#0A0D14] min-h-screen max-w-md mx-auto relative text-white font-sans shadow-2xl border-x border-[#1E293B] overflow-x-hidden pb-20">
-        
-        <TopHeader isConnected={isConnected} balance={balance} user={{ ...user, username: user?.display_name || 'Player' }} onDeposit={() => openWalletDirectly('DEPOSIT')} />
-        
-        {gameStatus === 'ENDED' && winnerInfo && (
-          <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
-            <Crown className="w-24 h-24 text-amber-500 mb-4 animate-bounce" />
-            <h1 className="text-5xl font-black text-white mb-2">BINGO!</h1>
-            <p className="text-xl text-emerald-400 font-bold mb-2">{winnerInfo.winnerName} won the game!</p>
-            {winnerInfo.winningCards && winnerInfo.winningCards.length > 0 && <p className="text-sm text-amber-400 font-mono mb-6">Winning Card(s): {winnerInfo.winningCards.map(c => `#${c}`).join(', ')}</p>}
-            <div className="bg-[#182132] border border-amber-500/50 p-6 rounded-2xl shadow-xl shadow-amber-500/20">
-               <p className="text-xs text-amber-500 font-bold uppercase tracking-widest mb-2">Prize Won</p>
-               <p className="text-4xl font-black text-amber-400">{winnerInfo.winAmount.toFixed(2)} ETB</p>
-            </div>
-            <p className="mt-8 text-gray-500 animate-pulse text-xs">Restarting room...</p>
+      {/* STRICT PC/MOBILE WRAPPER: Forces the app to always look like a phone, blocking PC stretching */}
+      <div className="bg-black min-h-screen w-full flex justify-center items-start overflow-hidden">
+        <div className="w-full max-w-[430px] bg-[#0A0D14] min-h-screen relative text-white font-sans shadow-2xl border-x border-[#1E293B] overflow-x-hidden flex flex-col">
+          
+          <TopHeader isConnected={isConnected} balance={balance} user={{ ...user, username: user?.display_name || 'Player' }} onDeposit={() => openWalletDirectly('DEPOSIT')} />
+          
+          <div className="flex-1 overflow-y-auto pb-20">
+            {gameStatus === 'ENDED' && winnerInfo && (
+              <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
+                <Crown className="w-24 h-24 text-amber-500 mb-4 animate-bounce" />
+                <h1 className="text-5xl font-black text-white mb-2">BINGO!</h1>
+                <p className="text-xl text-emerald-400 font-bold mb-2">{winnerInfo.winnerName} won the game!</p>
+                {winnerInfo.winningCards && winnerInfo.winningCards.length > 0 && <p className="text-sm text-amber-400 font-mono mb-6">Winning Card(s): {winnerInfo.winningCards.map(c => `#${c}`).join(', ')}</p>}
+                <div className="bg-[#182132] border border-amber-500/50 p-6 rounded-2xl shadow-xl shadow-amber-500/20">
+                   <p className="text-xs text-amber-500 font-bold uppercase tracking-widest mb-2">Prize Won</p>
+                   <p className="text-4xl font-black text-amber-400">{winnerInfo.winAmount.toFixed(2)} ETB</p>
+                </div>
+                <p className="mt-8 text-gray-500 animate-pulse text-xs">Restarting room...</p>
+              </div>
+            )}
+
+            {gameStatus === 'LOBBY' ? (
+              <LobbyView 
+                currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} totalPool={prizePool}
+                stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []} lockedCards={(takenCards || []).map(id => ({ cardId: id, userId: 0, username: 'Taken' }))}
+                walletBalance={balance || 0} onOpenWallet={openWalletDirectly} onToggleCard={handleSelectCard}
+              />
+            ) : (
+              <LiveGameView 
+                drawnNumbers={drawnNumbers || []} lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
+                myCards={(selectedCards || []).map(id => { if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id); return { cardId: id, grid: cardGridsRef.current[id] }; })}
+                onBingoWin={handleBingoWin}
+              />
+            )}
           </div>
-        )}
 
-        {gameStatus === 'LOBBY' ? (
-          <LobbyView 
-            currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} totalPool={prizePool}
-            stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []} lockedCards={(takenCards || []).map(id => ({ cardId: id, userId: 0, username: 'Taken' }))}
-            walletBalance={balance || 0} onOpenWallet={openWalletDirectly} onToggleCard={handleSelectCard}
-          />
-        ) : (
-          <LiveGameView 
-            drawnNumbers={drawnNumbers || []} lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
-            myCards={(selectedCards || []).map(id => { if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id); return { cardId: id, grid: cardGridsRef.current[id] }; })}
-            onBingoWin={handleBingoWin}
-          />
-        )}
-
-        <WalletDrawer isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} onDeposit={handleDeposit} onWithdraw={handleWithdraw} initialTab={walletTab} paymentMethods={paymentMethods} />
+          <WalletDrawer isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} onDeposit={handleDeposit} onWithdraw={handleWithdraw} initialTab={walletTab} paymentMethods={paymentMethods} />
+        </div>
       </div>
     </ErrorBoundary>
   );
