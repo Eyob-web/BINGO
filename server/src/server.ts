@@ -3,7 +3,7 @@ import express, { Request, Response } from 'express';
 import cors from 'cors';
 import { WebSocketServer, WebSocket } from 'ws';
 import { BingoRoom } from './engine/BingoRoom';
-import { db } from './store';
+import { db, initDatabase } from './store';
 
 const app = express();
 const server = http.createServer(app);
@@ -136,4 +136,6 @@ setInterval(() => {
 }, 15000);
 
 const PORT = Number(process.env.PORT) || 4000;
-server.listen(PORT, '0.0.0.0', () => console.log('Server running on port ' + PORT));
+initDatabase().then(() => {
+  server.listen(PORT, '0.0.0.0', () => console.log('Server running on port ' + PORT));
+});

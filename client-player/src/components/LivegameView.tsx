@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crown, Check, Volume2, VolumeX } from 'lucide-react';
-import { numberToAmharicPhonetic, numberToAmharicFidel } from '../utils/amharicNumbers';
+import { numberToAmharicPhonetic } from '../utils/amharicNumbers';
 
 interface LiveGameViewProps {
   drawnNumbers: number[];
@@ -32,7 +32,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const announcedBallsRef = useRef<Set<number>>(new Set());
   const winClaimedRef = useRef(false);
-  const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const drawnSet = new Set(drawnNumbers);
 
   const getBallLetter = (n: number | null) => {
@@ -56,7 +55,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     }
   }, [drawnNumbers, myCards, onBingoWin]);
 
-  // FIX #3: Safer audio handling. Bypasses the buggy onend event entirely.
+  // FIX #3: Safest possible Audio implementation for Telegram WebViews
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
@@ -66,29 +65,24 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     const phoneticNumber = numberToAmharicPhonetic(lastBall);
 
     try {
-      if (currentAudioRef.current) {
-         currentAudioRef.current.pause();
-         currentAudioRef.current.currentTime = 0;
-      }
-      
       const audioFile = new Audio(`/audio/${lastBall}.mp3`);
-      currentAudioRef.current = audioFile;
-
-      // 1. Play the native Amharic MP3
+      
+      // We play the native MP3 unconditionally
       audioFile.play().catch(() => {
-         // Fallback ONLY if MP3 fails
-         if ('speechSynthesis' in window) {
-            const fallback = new SpeechSynthesisUtterance(phoneticNumber);
-            window.speechSynthesis.speak(fallback);
-         }
+        // Only if the native MP3 fails/is missing do we fallback to Voice Synthesis
+        if ('speechSynthesis' in window) {
+           const fallbackMsg = new SpeechSynthesisUtterance(`${letter} ${phoneticNumber}`);
+           fallbackMsg.lang = 'en-US';
+           window.speechSynthesis.speak(fallbackMsg);
+        }
       });
 
-      // 2. Say the English Letter instantly alongside it
+      // If TTS exists, play the English letter instantly alongside the MP3
       if ('speechSynthesis' in window) {
          window.speechSynthesis.cancel();
-         const utterance = new SpeechSynthesisUtterance(letter);
-         utterance.lang = 'en-US';
-         window.speechSynthesis.speak(utterance);
+         const msg = new SpeechSynthesisUtterance(letter);
+         msg.lang = 'en-US';
+         window.speechSynthesis.speak(msg);
       }
     } catch (err) {}
   }, [lastBall, isAudioMuted]);
@@ -104,12 +98,14 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
           <span className="w-2 h-2 rounded-full bg-[#10B981] animate-ping" />
           <span className="text-[10px] uppercase font-bold text-[#10B981]">LIVE DRAW</span>
         </div>
+        
+        {/* FIX #6: Removed Amharic Name Text, kept only the Ball graphic */}
         <div className="flex items-center space-x-2">
-          <div className="w-9 h-9 rounded-full bg-gradient-to-b from-[#FCD34D] to-[#F59E0B] p-0.5 shadow-md shadow-[#F59E0B]/30 flex items-center justify-center text-black font-black text-sm">
+          <div className="w-12 h-12 rounded-full bg-gradient-to-b from-[#FCD34D] to-[#F59E0B] p-0.5 shadow-md shadow-[#F59E0B]/30 flex items-center justify-center text-black font-black text-xl border-2 border-white">
             {getBallLetter(lastBall)}{lastBall || '--'}
           </div>
-          {lastBall && <span className="text-[11px] font-bold text-[#F59E0B]">{numberToAmharicFidel(lastBall)}</span>}
         </div>
+
         <div className="flex items-center space-x-2">
           <span className="text-[10px] text-gray-400 font-semibold">{drawnNumbers.length}/75</span>
           <button onClick={() => setIsAudioMuted(!isAudioMuted)} className="p-1 rounded-lg bg-[#182132] text-gray-300">

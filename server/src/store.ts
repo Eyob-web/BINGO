@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import mongoose from 'mongoose';
 
 const DB_FILE = path.join(__dirname, '..', 'data_store.json');
 
@@ -21,24 +22,54 @@ const DEFAULT_DATA: StoredData = {
   houseProfit: 0,
 };
 
-function readDb(): StoredData {
-  try {
-    if (!fs.existsSync(DB_FILE)) return DEFAULT_DATA;
-    const raw = fs.readFileSync(DB_FILE, 'utf8');
-    if (!raw) return DEFAULT_DATA;
-    const data = JSON.parse(raw);
-    if (!data.activeRoundCards) data.activeRoundCards = {};
-    if (!data.paymentAccounts) data.paymentAccounts = [];
-    if (!data.transactions) data.transactions = [];
-    if (!data.settings) data.settings = DEFAULT_DATA.settings;
-    if (typeof data.houseProfit !== 'number') data.houseProfit = 0;
-    if (!data.balances) data.balances = {};
-    return data;
-  } catch { return DEFAULT_DATA; }
+// Holds the live data instantly available for the game loop
+let memoryStore: StoredData = { ...DEFAULT_DATA };
+
+// --- MONGODB SCHEMA ---
+const StoreSchema = new mongoose.Schema({
+  documentId: { type: String, default: 'main_db' },
+  data: { type: Object, default: DEFAULT_DATA }
+}, { minimize: false });
+
+const StoreModel = mongoose.model('Store', StoreSchema);
+
+// Called once when the server boots up
+export const initDatabase = async () => {
+  const uri = process.env.MONGO_URI;
+  if (uri) {
+    try {
+      await mongoose.connect(uri);
+      console.log("🟢 Connected to MongoDB Atlas Cloud");
+      let doc = await StoreModel.findOne({ documentId: 'main_db' });
+      if (!doc) doc = await StoreModel.create({ documentId: 'main_db', data: DEFAULT_DATA });
+      
+      memoryStore = { ...DEFAULT_DATA, ...doc.data }; // Loads cloud data into game memory
+    } catch (err) {
+      console.error("🔴 MongoDB connection error:", err);
+    }
+  } else {
+    console.log("🟡 No MONGO_URI found. Using local data_store.json fallback");
+    try {
+      if (fs.existsSync(DB_FILE)) {
+         const raw = fs.readFileSync(DB_FILE, 'utf8');
+         if (raw) memoryStore = { ...DEFAULT_DATA, ...JSON.parse(raw) };
+      }
+    } catch (e) {}
+  }
+};
+
+// Instantly updates memory, then saves to the cloud in the background
+function writeDb(newData: StoredData): void {
+  memoryStore = newData;
+  if (process.env.MONGO_URI) {
+     StoreModel.updateOne({ documentId: 'main_db' }, { data: memoryStore }).catch(e => console.error("Mongo Save Error:", e));
+  } else {
+     try { fs.writeFileSync(DB_FILE, JSON.stringify(memoryStore, null, 2), 'utf8'); } catch (e) {}
+  }
 }
 
-function writeDb(data: StoredData): void {
-  fs.writeFileSync(DB_FILE, JSON.stringify(data, null, 2), 'utf8');
+function readDb(): StoredData {
+  return memoryStore;
 }
 
 export const db = {

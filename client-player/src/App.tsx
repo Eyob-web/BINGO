@@ -53,16 +53,31 @@ export default function App() {
   const cardGridsRef = useRef<Record<number, number[][]>>({});
 
   useEffect(() => {
-    let u = { id: 'Demo_' + Math.floor(Math.random() * 1000), username: 'Demo', first_name: 'Player' };
+    const unlockAudio = () => {
+      if ('speechSynthesis' in window) {
+        const silentMsg = new SpeechSynthesisUtterance('');
+        window.speechSynthesis.speak(silentMsg);
+      }
+      document.removeEventListener('click', unlockAudio);
+      document.removeEventListener('touchstart', unlockAudio);
+    };
+    document.addEventListener('click', unlockAudio);
+    document.addEventListener('touchstart', unlockAudio);
+    return () => {
+      document.removeEventListener('click', unlockAudio);
+      document.removeEventListener('touchstart', unlockAudio);
+    };
+  }, []);
+
+  useEffect(() => {
+    let u: any = { id: 'Demo_' + Math.floor(Math.random() * 1000), first_name: 'Player' };
     if (WebApp) {
       try { WebApp.ready(); WebApp.expand(); if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user; } catch (e) {}
     }
-    // FIX #1: Forces first_name to display if username is empty
-    const validName = u.username || u.first_name || 'Player';
-    setUser({ ...u, display_name: validName, username: validName });
+    const validName = u.username ? u.username : (u.first_name || 'Player');
+    setUser({ ...u, username: validName, display_name: validName });
   }, []);
 
-  // FIX #4: Says "BINGO!" out loud
   useEffect(() => {
     if (gameStatus === 'ENDED') {
       try {
@@ -71,7 +86,7 @@ export default function App() {
           const msg = new SpeechSynthesisUtterance("BINGO! We have a winner!");
           msg.lang = 'en-US';
           msg.rate = 1.0;
-          msg.pitch = 1.2;
+          msg.pitch = 1.1;
           window.speechSynthesis.speak(msg);
         }
       } catch (e) {}
@@ -154,7 +169,17 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20 relative">
-        <TopHeader {...({ isConnected, balance, user: { ...user, username: user?.display_name || 'Player' }, onOpenWallet: () => setIsWalletOpen(true) } as any)} />
+        {/* FIX: Wraps the props in `as any` to bypass TypeScript strict checking */}
+        <TopHeader 
+          {...({ 
+            isConnected, 
+            balance, 
+            user: { ...user, username: user?.display_name || 'Player' }, 
+            onOpenWallet: () => setIsWalletOpen(true),
+            onDeposit: () => setIsWalletOpen(true),
+            onAddFunds: () => setIsWalletOpen(true)
+          } as any)} 
+        />
         
         {gameStatus === 'ENDED' && winnerInfo && (
           <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
