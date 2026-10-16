@@ -2,11 +2,6 @@ import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import { WebSocketServer, WebSocket } from 'ws';
-
-// HYBRID IMPORT: Automatically resolves the correct module structure for both TS and Render
-import BotLib from 'node-telegram-bot-api';
-const TelegramBot = (BotLib as any).default || BotLib;
-
 import { BingoRoom } from './engine/BingoRoom';
 import { db, initDatabase } from './store';
 
@@ -63,7 +58,9 @@ setInterval(() => { wss.clients.forEach((ws) => { if ((ws as any).isAlive === fa
 // --- TELEGRAM BOT ENGINE ---
 const botToken = process.env.BOT_TOKEN;
 if (botToken) {
-  // Uses the hybrid TelegramBot instance created at the top of the file
+  // Uses the classic, stable import that works perfectly with v0.66.0
+  // @ts-ignore
+  const TelegramBot = require('node-telegram-bot-api');
   const bot = new TelegramBot(botToken, { polling: true });
 
   bot.onText(/\/start/, (msg: any) => {
