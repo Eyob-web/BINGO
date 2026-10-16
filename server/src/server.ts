@@ -3,9 +3,10 @@ import express from 'express';
 import cors from 'cors';
 import { WebSocketServer, WebSocket } from 'ws';
 
-// FIX: Raw Node.js require with @ts-ignore completely bypasses both TS strictness and Render module crashes
+// ULTIMATE FIX: Dynamically handles whatever wrapper TypeScript or Render applies
 // @ts-ignore
-const TelegramBot = require('node-telegram-bot-api');
+const tgModule = require('node-telegram-bot-api');
+const BotConstructor = tgModule.default || tgModule;
 
 import { BingoRoom } from './engine/BingoRoom';
 import { db, initDatabase } from './store';
@@ -63,8 +64,8 @@ setInterval(() => { wss.clients.forEach((ws) => { if ((ws as any).isAlive === fa
 // --- TELEGRAM BOT ENGINE ---
 const botToken = process.env.BOT_TOKEN;
 if (botToken) {
-  // Uses the raw require import smoothly
-  const bot = new TelegramBot(botToken, { polling: true });
+  // Uses the dynamically resolved constructor
+  const bot = new BotConstructor(botToken, { polling: true });
 
   bot.onText(/\/start/, (msg: any) => {
     if (msg.chat.type === 'private') {
