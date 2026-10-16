@@ -2,12 +2,6 @@ import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import { WebSocketServer, WebSocket } from 'ws';
-
-// ULTIMATE FIX: Dynamically handles whatever wrapper TypeScript or Render applies
-// @ts-ignore
-const tgModule = require('node-telegram-bot-api');
-const BotConstructor = tgModule.default || tgModule;
-
 import { BingoRoom } from './engine/BingoRoom';
 import { db, initDatabase } from './store';
 
@@ -64,8 +58,13 @@ setInterval(() => { wss.clients.forEach((ws) => { if ((ws as any).isAlive === fa
 // --- TELEGRAM BOT ENGINE ---
 const botToken = process.env.BOT_TOKEN;
 if (botToken) {
-  // Uses the dynamically resolved constructor
-  const bot = new BotConstructor(botToken, { polling: true });
+  // THE ULTIMATE BYPASS: This completely hides the Telegram library from the strict 
+  // TypeScript compiler. It hands the library directly to Node.js at runtime, 
+  // ensuring the Constructor is loaded perfectly without any ".default" wrappers.
+  const nativeRequire = typeof module !== 'undefined' && module.require ? module.require : require;
+  const TelegramBot = nativeRequire('node-telegram-bot-api');
+
+  const bot = new TelegramBot(botToken, { polling: true });
 
   bot.onText(/\/start/, (msg: any) => {
     if (msg.chat.type === 'private') {
