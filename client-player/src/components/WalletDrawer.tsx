@@ -1,18 +1,31 @@
 import { useState, useEffect } from 'react';
-import { X } from 'lucide-react';
+import { X, Upload } from 'lucide-react';
 
 export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTab = 'DEPOSIT' }: any) => {
   const [tab, setTab] = useState<'DEPOSIT' | 'WITHDRAW'>(initialTab);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('Telebirr');
+  const [txRef, setTxRef] = useState(''); // Transaction ID or Account Number
+  const [screenshot, setScreenshot] = useState<string | undefined>(undefined);
 
-  useEffect(() => { if (isOpen) setTab(initialTab); }, [isOpen, initialTab]);
+  useEffect(() => { 
+    if (isOpen) { setTab(initialTab); setAmount(''); setTxRef(''); setScreenshot(undefined); } 
+  }, [isOpen, initialTab]);
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => setScreenshot(reader.result as string);
+      reader.readAsDataURL(file);
+    }
+  };
 
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-in fade-in">
-      <div className="bg-[#121824] rounded-t-3xl border-t border-[#1E293B] p-6 animate-in slide-in-from-bottom-10">
+      <div className="bg-[#121824] rounded-t-3xl border-t border-[#1E293B] p-6 animate-in slide-in-from-bottom-10 max-h-[90vh] overflow-y-auto">
          <div className="flex justify-between items-center mb-6">
             <h2 className="text-xl font-black text-white">Cashier</h2>
             <button onClick={onClose} className="p-2 bg-[#182132] rounded-full text-gray-400"><X className="w-5 h-5"/></button>
@@ -28,18 +41,44 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
             <input type="number" value={amount} onChange={e=>setAmount(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white font-mono text-lg mb-4" placeholder="0.00" />
             
             <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Payment Method</label>
-            <select value={method} onChange={e=>setMethod(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white mb-6">
+            <select value={method} onChange={e=>setMethod(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white mb-4">
                <option value="Telebirr">Telebirr</option>
                <option value="CBE">CBE Birr</option>
             </select>
 
+            {tab === 'DEPOSIT' ? (
+              <>
+                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Transaction Ref (ID)</label>
+                <input type="text" value={txRef} onChange={e=>setTxRef(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white font-mono text-sm mb-4" placeholder="e.g. 7FT39K..." />
+
+                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Upload Proof (Screenshot)</label>
+                <div className="relative w-full bg-[#0A0D14] border border-dashed border-[#1E293B] rounded-xl p-6 flex flex-col items-center justify-center mb-6 overflow-hidden">
+                  <Upload className="w-6 h-6 text-gray-500 mb-2" />
+                  <span className="text-xs font-bold text-gray-500">{screenshot ? "Image Selected - Ready to Submit" : "Tap here to upload receipt"}</span>
+                  <input type="file" accept="image/*" onChange={handleFileChange} className="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
+                </div>
+              </>
+            ) : (
+              <>
+                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Your Account Details</label>
+                <input type="text" value={txRef} onChange={e=>setTxRef(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white font-mono text-sm mb-6" placeholder="e.g. 0911... / Full Name" />
+              </>
+            )}
+
             <button onClick={() => {
-               if(tab === 'DEPOSIT') onDeposit(Number(amount), method, 'REQ_'+Date.now());
-               else onWithdraw(Number(amount), method, 'ACC_'+Date.now());
+               if(tab === 'DEPOSIT') {
+                 if (!txRef) return alert("Transaction Ref is required!");
+                 onDeposit(Number(amount), method, txRef, screenshot);
+               } else {
+                 if (!txRef) return alert("Account details are required!");
+                 onWithdraw(Number(amount), method, txRef);
+               }
                setAmount('');
+               setTxRef('');
+               setScreenshot(undefined);
                onClose();
             }} className={`w-full py-4 rounded-xl font-black uppercase tracking-wider ${tab === 'DEPOSIT' ? 'bg-emerald-500 text-black' : 'bg-[#1E293B] text-white border border-[#2A374E]'}`}>
-               Submit {tab}
+               Submit {tab} Request
             </button>
          </div>
       </div>

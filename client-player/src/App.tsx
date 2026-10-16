@@ -36,6 +36,9 @@ export default function App() {
   const [user, setUser] = useState<any>(null);
   const [ws, setWs] = useState<WebSocket | null>(null);
   
+  // FIXED: Restored the isConnected state here!
+  const [isConnected, setIsConnected] = useState(false);
+  
   const [gameStatus, setGameStatus] = useState<'LOBBY' | 'PLAYING' | 'ENDED'>('LOBBY');
   const [lobbyTime, setLobbyTime] = useState(60);
   const [cardPrice, setCardPrice] = useState(10);
@@ -52,8 +55,13 @@ export default function App() {
   const pingIntervalRef = useRef<number | null>(null);
   const cardGridsRef = useRef<Record<number, number[][]>>({});
 
+  // THE AUDIO UNLOCKER: Grants permission to the background audio player on first tap
   useEffect(() => {
     const unlockAudio = () => {
+      const audioEl = document.getElementById('global-audio-player') as HTMLAudioElement;
+      if (audioEl) {
+          audioEl.play().then(() => audioEl.pause()).catch(() => {});
+      }
       if ('speechSynthesis' in window) {
         const silentMsg = new SpeechSynthesisUtterance('');
         silentMsg.volume = 0;
@@ -79,6 +87,7 @@ export default function App() {
     setUser({ ...u, username: validName, display_name: validName });
   }, []);
 
+  // BINGO VOICE CELEBRATION
   useEffect(() => {
     if (gameStatus === 'ENDED') {
       try {
@@ -102,6 +111,9 @@ export default function App() {
       socket = new WebSocket('wss://hagere-bingo-server.onrender.com');
 
       socket.onopen = () => {
+        // FIXED: Updates connection status when the socket opens
+        setIsConnected(true);
+        
         socket.send(JSON.stringify({ type: 'AUTH', data: { userId: user.id, username: user.display_name, first_name: user.first_name } }));
         pingIntervalRef.current = window.setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'PING' })); }, 10000);
       };
@@ -137,7 +149,13 @@ export default function App() {
         } catch (err) {}
       };
 
-      socket.onclose = () => { if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (isMounted) setTimeout(connect, 2000); };
+      socket.onclose = () => { 
+        // FIXED: Updates connection status when the socket drops
+        setIsConnected(false); 
+        
+        if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); 
+        if (isMounted) setTimeout(connect, 2000); 
+      };
       setWs(socket);
     };
 
@@ -159,9 +177,9 @@ export default function App() {
     setIsWalletOpen(true);
   };
 
-  const handleDeposit = async (amount: number, methodId: string, transactionId: string) => {
+  const handleDeposit = async (amount: number, methodId: string, transactionId: string, screenshotBase64?: string) => {
     if (!user) return;
-    await fetch('https://hagere-bingo-server.onrender.com/api/wallet/deposit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, username: user.display_name, amount, paymentMethod: methodId, transactionRef: transactionId }) });
+    await fetch('https://hagere-bingo-server.onrender.com/api/wallet/deposit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, username: user.display_name, amount, paymentMethod: methodId, transactionRef: transactionId, screenshot: screenshotBase64 }) });
     alert("Deposit request sent to admin!");
   };
 
@@ -173,8 +191,17 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      {/* THE GLOBAL AUDIO PLAYER: Fixes Mobile Audio Blocking */}
+      <audio id="global-audio-player" className="hidden" preload="auto" />
+
       <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20 relative">
-        <TopHeader balance={balance} user={user || {}} onDeposit={() => openWalletDirectly('DEPOSIT')} />
+        <TopHeader 
+           isConnected={isConnected} balance={balance} 
+           user={{ ...user, username: user?.display_name || 'Player' }} 
+           onOpenWallet={() => openWalletDirectly('DEPOSIT')} 
+           onDeposit={() => openWalletDirectly('DEPOSIT')} 
+           onAddFunds={() => openWalletDirectly('DEPOSIT')} 
+        />
         
         {gameStatus === 'ENDED' && winnerInfo && (
           <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
