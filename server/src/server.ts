@@ -58,7 +58,6 @@ setInterval(() => { wss.clients.forEach((ws) => { if ((ws as any).isAlive === fa
 // --- TELEGRAM BOT ENGINE ---
 const botToken = process.env.BOT_TOKEN;
 if (botToken) {
-  // Uses the classic, stable import that works perfectly with v0.66.0
   // @ts-ignore
   const TelegramBot = require('node-telegram-bot-api');
   const bot = new TelegramBot(botToken, { polling: true });
@@ -76,28 +75,42 @@ if (botToken) {
     bot.sendMessage(msg.chat.id, "📞 Customer Support: @kirubel2005\n\nIf you have any issues with deposits or withdrawals, please contact support.");
   });
 
-  bot.onText(/\/post (.+)/, async (msg: any, match: any) => {
-    const text = match ? match[1] : '';
-    const parts = text.split(' ');
-    const password = parts[0];
-    const actualMessage = parts.slice(1).join(' ');
-
-    if (password !== 'gojjoadmin' || !actualMessage) {
-       return bot.sendMessage(msg.chat.id, "❌ Unauthorized. Format: /post gojjoadmin [your message]");
-    }
-
-    const allUsers = db.getAllChatIds();
-    let sentCount = 0;
+  // NEW BROADCAST ENGINE: Checks both plain text and media captions
+  bot.on('message', async (msg: any) => {
+    // Reads text from normal messages OR captions from photos/videos
+    const content = msg.text || msg.caption || '';
     
-    bot.sendMessage(msg.chat.id, `🚀 Broadcasting message to ${allUsers.length} users...`);
-    
-    for (const chatId of allUsers) {
-      try {
-        await bot.sendMessage(chatId, `📢 **Update from Admin:**\n\n${actualMessage}`, { parse_mode: 'Markdown' });
-        sentCount++;
-      } catch (err) { /* Ignore users who blocked the bot */ }
+    if (content.startsWith('/post')) {
+      const parts = content.split(' ');
+      const password = parts[1];
+      const actualMessage = parts.slice(2).join(' '); // Re-combines the rest of the message
+
+      if (password !== 'gojjoadmin') {
+         return bot.sendMessage(msg.chat.id, "❌ Unauthorized. Format: /post gojjoadmin [message or image caption]");
+      }
+
+      const allUsers = db.getAllChatIds();
+      let sentCount = 0;
+      
+      bot.sendMessage(msg.chat.id, `🚀 Broadcasting to ${allUsers.length} users...`);
+      
+      for (const chatId of allUsers) {
+        try {
+          if (msg.photo) {
+             // Gets the highest resolution version of the photo
+             const photoId = msg.photo[msg.photo.length - 1].file_id;
+             await bot.sendPhoto(chatId, photoId, { caption: actualMessage, parse_mode: 'Markdown' });
+          } else if (msg.video) {
+             const videoId = msg.video.file_id;
+             await bot.sendVideo(chatId, videoId, { caption: actualMessage, parse_mode: 'Markdown' });
+          } else {
+             await bot.sendMessage(chatId, `📢 **Update:**\n\n${actualMessage}`, { parse_mode: 'Markdown' });
+          }
+          sentCount++;
+        } catch (err) { /* Ignore users who blocked the bot */ }
+      }
+      bot.sendMessage(msg.chat.id, `✅ Broadcast complete! Delivered to ${sentCount} users.`);
     }
-    bot.sendMessage(msg.chat.id, `✅ Broadcast complete! Delivered to ${sentCount} users.`);
   });
 }
 
