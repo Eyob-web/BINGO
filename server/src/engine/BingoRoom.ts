@@ -19,6 +19,7 @@ export class BingoRoom {
   public remainingTime: number = 60;
   public drawnNumbers: number[] = [];
   
+  private drawPile: number[] = [];
   private timer: NodeJS.Timeout | null = null;
   private gameInterval: NodeJS.Timeout | null = null;
 
@@ -40,12 +41,12 @@ export class BingoRoom {
     return Array.from(allTaken);
   }
 
-  public updateConfig(lobbyDuration: number, cardPrice: number, minCardsToStart: number) {
+  public updateConfig(lobbyDuration: number, cardPrice: number, minCardsToStart: number, systemPercentage: number, ballCalloutSpeed: number) {
     this.lobbyDuration = lobbyDuration;
     this.cardPrice = cardPrice;
     this.minCardsToStart = minCardsToStart;
     if (this.status === 'LOBBY') this.remainingTime = lobbyDuration;
-    db.saveSettings(lobbyDuration, cardPrice, minCardsToStart);
+    db.saveSettings(lobbyDuration, cardPrice, minCardsToStart, systemPercentage, ballCalloutSpeed);
     this.broadcast({ type: 'ROOM_CONFIG_UPDATED', data: { cardPrice, lobbyDuration, minCardsToStart, remainingTime: this.remainingTime } });
   }
 
@@ -121,27 +122,34 @@ export class BingoRoom {
   public startGame() {
     this.status = 'PLAYING';
     this.drawnNumbers = [];
+    
+    // 100% Fair Randomization (Fisher-Yates Shuffle)
+    this.drawPile = Array.from({length: 75}, (_, i) => i + 1);
+    for (let i = this.drawPile.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [this.drawPile[i], this.drawPile[j]] = [this.drawPile[j], this.drawPile[i]];
+    }
+
+    const settings = db.getSettings();
+    const calloutSpeed = settings.ballCalloutSpeed || 3000;
+
     this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.totalPool, drawnNumbers: this.drawnNumbers } });
     
-    let count = 0;
     this.gameInterval = setInterval(() => {
-      let nextNum = Math.floor(Math.random() * 75) + 1;
-      while(this.drawnNumbers.includes(nextNum) && this.drawnNumbers.length < 75) {
-          nextNum = Math.floor(Math.random() * 75) + 1;
+      if (this.drawPile.length === 0) {
+          clearInterval(this.gameInterval!);
+          this.resetToLobby(true);
+          return;
       }
-      if (this.drawnNumbers.length < 75) this.drawnNumbers.push(nextNum);
+      
+      const nextNum = this.drawPile.pop()!;
+      this.drawnNumbers.push(nextNum);
       
       this.broadcast({ type: 'NUMBER_DRAWN', data: { number: nextNum, drawnNumbers: this.drawnNumbers } });
-      count++;
-      if (count >= 30) {
-         clearInterval(this.gameInterval!);
-         this.resetToLobby(true);
-      }
-    }, 1500);
+    }, calloutSpeed);
   }
 
-  // FIX #7: Declare Winner
-  public claimBingo(userId: string) {
+  public claimBingo(userId: string, winningCardIds: number[]) {
     if (this.status !== 'PLAYING') return;
     const player = this.connectedClients.get(userId);
     if (!player) return;
@@ -149,18 +157,24 @@ export class BingoRoom {
     this.status = 'ENDED';
     if (this.gameInterval) clearInterval(this.gameInterval);
     
-    const winAmount = this.totalPool;
+    const settings = db.getSettings();
+    const takePercentage = settings.systemPercentage || 0;
+    const houseCut = this.totalPool * (takePercentage / 100);
+    const winAmount = this.totalPool - houseCut;
+
+    db.addHouseProfit(houseCut);
     db.setBalance(userId, db.getBalance(userId) + winAmount);
 
-    this.broadcast({ type: 'GAME_OVER', data: { winnerName: player.username, winAmount } });
+    this.broadcast({ type: 'GAME_OVER', data: { winnerName: player.username, winAmount, winningCards: winningCardIds } });
     setTimeout(() => this.resetToLobby(true), 8000);
   }
 
   public resetToLobby(hardReset: boolean = true) {
     if (this.gameInterval) clearInterval(this.gameInterval);
     if (hardReset) {
-      this.totalPool = 0; // FIX #1: Zeroes pot out on backend
+      this.totalPool = 0;
       this.drawnNumbers = [];
+      this.drawPile = [];
       db.clearAllActiveCards();
       this.connectedClients.forEach(p => p.selectedCards = []);
     }

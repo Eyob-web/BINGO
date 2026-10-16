@@ -16,23 +16,18 @@ class ErrorBoundary extends React.Component<any, any> {
   }
 }
 
-// FIX: Deterministic Math logic. This guarantees the grid NEVER swaps numbers
 const generateBingoGrid = (cardId: number) => {
   let seed = cardId * 12345;
   const random = () => { const x = Math.sin(seed++) * 10000; return x - Math.floor(x); };
-  
   const getCol = (min: number, max: number) => {
     const nums: number[] = [];
     const available = Array.from({length: max - min + 1}, (_, i) => min + i);
-    for(let i=0; i<5; i++) {
-       const idx = Math.floor(random() * available.length);
-       nums.push(available.splice(idx, 1)[0]);
-    }
+    for(let i=0; i<5; i++) nums.push(available.splice(Math.floor(random() * available.length), 1)[0]);
     return nums;
   };
   const grid = [];
   const b = getCol(1, 15), i = getCol(16, 30), n = getCol(31, 45), g = getCol(46, 60), o = getCol(61, 75);
-  n[2] = 0; // Free space
+  n[2] = 0;
   for (let r = 0; r < 5; r++) grid.push([b[r], i[r], n[r], g[r], o[r]]);
   return grid;
 };
@@ -50,7 +45,7 @@ export default function App() {
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
   const [takenCards, setTakenCards] = useState<number[]>([]);
   const [drawnNumbers, setDrawnNumbers] = useState<number[]>([]);
-  const [winnerInfo, setWinnerInfo] = useState<{winnerName: string, winAmount: number} | null>(null);
+  const [winnerInfo, setWinnerInfo] = useState<{winnerName: string, winAmount: number, winningCards: number[]} | null>(null);
   
   const [balance, setBalance] = useState(0);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
@@ -59,13 +54,9 @@ export default function App() {
   useEffect(() => {
     let u = { id: 'Demo_' + Math.floor(Math.random() * 1000), username: 'Demo', first_name: 'Player' };
     if (WebApp) {
-      try {
-        WebApp.ready(); WebApp.expand();
-        if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user;
-      } catch (e) {}
+      try { WebApp.ready(); WebApp.expand(); if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user; } catch (e) {}
     }
-    // FIX #5: Create display name
-    setUser({ ...u, display_name: u.first_name || u.username || 'Player' });
+    setUser({ ...u, display_name: u.username || u.first_name || 'Player' });
   }, []);
 
   useEffect(() => {
@@ -84,52 +75,31 @@ export default function App() {
       socket.onmessage = (event) => {
         try {
           const { type, data } = JSON.parse(event.data);
-          
           if (type === 'ROOM_STATE') {
-            setGameStatus(data.status || 'LOBBY');
-            setLobbyTime(data.remainingTime || 0);
-            setCardPrice(data.cardPrice || 10);
-            setTotalPot(data.totalPool || 0);
-            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []);
-            setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
-            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
-            setBalance(data.balance || 0);
+            setGameStatus(data.status || 'LOBBY'); setLobbyTime(data.remainingTime || 0); setCardPrice(data.cardPrice || 10); setTotalPot(data.totalPool || 0);
+            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
+            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []); setBalance(data.balance || 0);
           } else if (type === 'ROOM_CONFIG_UPDATED') {
-            setCardPrice(data.cardPrice || 10);
-            setLobbyTime(data.remainingTime || 0);
+            setCardPrice(data.cardPrice || 10); setLobbyTime(data.remainingTime || 0);
           } else if (type === 'CARD_SELECTION_UPDATED') {
-            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []);
-            setBalance(data.balance || 0);
-            setTotalPot(data.totalPool || 0);
-            setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
+            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); setBalance(data.balance || 0);
+            setTotalPot(data.totalPool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'TIMER_TICK') {
-            setLobbyTime(data.remainingTime || 0);
-            setGameStatus(data.status || 'LOBBY');
+            setLobbyTime(data.remainingTime || 0); setGameStatus(data.status || 'LOBBY');
           } else if (type === 'GAME_STARTED') {
-            setGameStatus('PLAYING');
-            setTotalPot(data.totalPool || 0);
-            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
+            setGameStatus('PLAYING'); setTotalPot(data.totalPool || 0); setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
           } else if (type === 'NUMBER_DRAWN') {
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
           } else if (type === 'POOL_UPDATED') {
-            setTotalPot(data.totalPool || 0);
-            setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
+            setTotalPot(data.totalPool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'GAME_OVER') {
-            // FIX #7: Displays Winner Screen
-            setGameStatus('ENDED');
-            setWinnerInfo(data);
+            setGameStatus('ENDED'); setWinnerInfo(data);
           } else if (type === 'ROOM_RESET') {
             if (data.hardReset) { setSelectedCards([]); setTakenCards([]); }
-            setGameStatus('LOBBY');
-            setWinnerInfo(null);
-            setTotalPot(0); // FIX #1: Zeroes pot out on frontend
-            setLobbyTime(data.remainingTime || 60);
-            setDrawnNumbers([]);
+            setGameStatus('LOBBY'); setWinnerInfo(null); setTotalPot(0); setLobbyTime(data.remainingTime || 60); setDrawnNumbers([]);
           } else if (type === 'BALANCE_UPDATED') {
             setBalance(data.balance || 0);
-          } else if (type === 'ERROR') {
-            alert(data.message);
-          }
+          } else if (type === 'ERROR') { alert(data.message); }
         } catch (err) {}
       };
 
@@ -146,8 +116,8 @@ export default function App() {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'SELECT_CARD', data: { cardId } }));
   };
 
-  const handleBingoWin = () => {
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'CLAIM_BINGO' }));
+  const handleBingoWin = (cardIds: number[]) => {
+    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'CLAIM_BINGO', data: { cardIds } }));
   };
 
   const handleDeposit = async (amount: number, methodId: string, transactionId: string, screenshotBase64?: string) => {
@@ -165,17 +135,19 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20 relative">
-        <TopHeader {...({ isConnected, balance, user: user || { display_name: 'Player' }, onOpenWallet: () => setIsWalletOpen(true) } as any)} />
+        <TopHeader {...({ isConnected, balance, user: { ...user, username: user?.display_name || 'Player' }, onOpenWallet: () => setIsWalletOpen(true) } as any)} />
         
-        {/* FIX #7: WINNER MODAL */}
         {gameStatus === 'ENDED' && winnerInfo && (
           <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
             <Crown className="w-24 h-24 text-amber-500 mb-4 animate-bounce" />
             <h1 className="text-5xl font-black text-white mb-2">BINGO!</h1>
-            <p className="text-xl text-emerald-400 font-bold mb-6">{winnerInfo.winnerName} won the game!</p>
+            <p className="text-xl text-emerald-400 font-bold mb-2">{winnerInfo.winnerName} won the game!</p>
+            {winnerInfo.winningCards && winnerInfo.winningCards.length > 0 && (
+              <p className="text-sm text-amber-400 font-mono mb-6">Winning Card(s): {winnerInfo.winningCards.map(c => `#${c}`).join(', ')}</p>
+            )}
             <div className="bg-[#182132] border border-amber-500/50 p-6 rounded-2xl shadow-xl shadow-amber-500/20">
                <p className="text-xs text-amber-500 font-bold uppercase tracking-widest mb-2">Prize Won</p>
-               <p className="text-4xl font-black text-amber-400">{winnerInfo.winAmount} ETB</p>
+               <p className="text-4xl font-black text-amber-400">{winnerInfo.winAmount.toFixed(2)} ETB</p>
             </div>
             <p className="mt-8 text-gray-500 animate-pulse text-xs">Restarting room...</p>
           </div>

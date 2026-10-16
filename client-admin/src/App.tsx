@@ -1,13 +1,12 @@
 import { useState, useEffect } from 'react';
-import { Users, DollarSign, Clock, Settings, Plus, Trash2, Check, X, Edit2 } from 'lucide-react';
+import { Users, DollarSign, Clock, Settings, Plus, Trash2, Check, X, Edit2, ShieldAlert } from 'lucide-react';
 
 const API_BASE = 'https://hagere-bingo-server.onrender.com';
 
 export default function AdminApp() {
-  // CLEANER LAYOUT: 4 isolated tabs
   const [activeTab, setActiveTab] = useState<'DASHBOARD' | 'CASHIER' | 'SETTINGS' | 'HISTORY'>('DASHBOARD');
   
-  const [stats, setStats] = useState({ activePlayers: 0, totalPool: 0, remainingTime: 60, cardPrice: 10, totalUsers: 0, depToday: 0, withToday: 0, depAll: 0, withAll: 0 });
+  const [stats, setStats] = useState({ activePlayers: 0, totalPool: 0, remainingTime: 60, cardPrice: 10, totalUsers: 0, depToday: 0, withToday: 0, depAll: 0, withAll: 0, houseProfit: 0 });
   const [players, setPlayers] = useState<any[]>([]);
   const [transactions, setTransactions] = useState<any[]>([]);
   const [history, setHistory] = useState<any[]>([]);
@@ -16,6 +15,8 @@ export default function AdminApp() {
   const [lobbyDuration, setLobbyDuration] = useState<string | number>('');
   const [stakePerCard, setStakePerCard] = useState<string | number>('');
   const [minCards, setMinCards] = useState<string | number>('');
+  const [systemPercentage, setSystemPercentage] = useState<string | number>('');
+  const [ballCalloutSpeed, setBallCalloutSpeed] = useState<string | number>('');
   
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
   const [accForm, setAccForm] = useState({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
@@ -24,6 +25,7 @@ export default function AdminApp() {
     try {
       const d = await fetch(`${API_BASE}/api/admin/config`).then(r => r.json());
       setLobbyDuration(d.lobbyDuration || 60); setStakePerCard(d.cardPrice || 10); setMinCards(d.minCardsToStart || 2);
+      setSystemPercentage(d.systemPercentage || 10); setBallCalloutSpeed((d.ballCalloutSpeed || 3000) / 1000);
     } catch (e) {}
   };
 
@@ -41,7 +43,7 @@ export default function AdminApp() {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    await fetch(`${API_BASE}/api/admin/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lobbyDuration: Number(lobbyDuration), cardPrice: Number(stakePerCard), minCardsToStart: Number(minCards) }) });
+    await fetch(`${API_BASE}/api/admin/config`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lobbyDuration: Number(lobbyDuration), cardPrice: Number(stakePerCard), minCardsToStart: Number(minCards), systemPercentage: Number(systemPercentage), ballCalloutSpeed: Number(ballCalloutSpeed) * 1000 }) });
     alert('Settings Applied Successfully!');
   };
 
@@ -63,7 +65,6 @@ export default function AdminApp() {
     <div className="min-h-screen bg-[#0A0D14] text-white p-6 font-sans">
       <div className="max-w-6xl mx-auto space-y-6">
         
-        {/* CLEAN HEADER & NAVIGATION */}
         <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] flex flex-wrap gap-4 justify-between items-center">
           <div><h1 className="text-xl font-black text-amber-400">ADMIN CONTROL</h1></div>
           <div className="flex space-x-2 bg-[#0E131F] p-1 rounded-lg border border-[#222E44]">
@@ -75,11 +76,12 @@ export default function AdminApp() {
 
         {activeTab === 'DASHBOARD' && (
           <div className="space-y-6">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-emerald-400"><Users className="w-4 h-4"/><span className="text-xs font-bold uppercase">Players</span></div><p className="text-2xl font-black mt-2">{stats.activePlayers}</p></div>
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-amber-400"><DollarSign className="w-4 h-4"/><span className="text-xs font-bold uppercase">Pot Pool</span></div><p className="text-2xl font-black mt-2">{stats.totalPool} ETB</p></div>
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-blue-400"><Clock className="w-4 h-4"/><span className="text-xs font-bold uppercase">Timer</span></div><p className="text-2xl font-black mt-2">{stats.remainingTime}s</p></div>
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-purple-400"><Users className="w-4 h-4"/><span className="text-xs font-bold uppercase">Total Users</span></div><p className="text-2xl font-black mt-2">{stats.totalUsers}</p></div>
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-emerald-400"><Users className="w-4 h-4"/><span className="text-[10px] font-bold uppercase">Players</span></div><p className="text-xl font-black mt-2">{stats.activePlayers}</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-amber-400"><DollarSign className="w-4 h-4"/><span className="text-[10px] font-bold uppercase">Pot Pool</span></div><p className="text-xl font-black mt-2">{stats.totalPool} ETB</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-blue-400"><Clock className="w-4 h-4"/><span className="text-[10px] font-bold uppercase">Timer</span></div><p className="text-xl font-black mt-2">{stats.remainingTime}s</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-purple-400"><Users className="w-4 h-4"/><span className="text-[10px] font-bold uppercase">Total Accounts</span></div><p className="text-xl font-black mt-2">{stats.totalUsers}</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-amber-500/30"><div className="flex items-center space-x-2 text-amber-500"><ShieldAlert className="w-4 h-4"/><span className="text-[10px] font-bold uppercase">House Profit</span></div><p className="text-xl font-black mt-2 text-amber-500">{stats.houseProfit.toFixed(2)} ETB</p></div>
             </div>
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
               <h2 className="text-sm font-black text-gray-300 uppercase mb-3">Live Players</h2>
@@ -117,11 +119,13 @@ export default function AdminApp() {
           <div className="space-y-6">
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
               <h2 className="text-sm font-black text-amber-400 uppercase mb-4">Game Variables</h2>
-              <form onSubmit={handleSaveSettings} className="grid grid-cols-1 md:grid-cols-4 gap-4 items-end">
+              <form onSubmit={handleSaveSettings} className="grid grid-cols-1 md:grid-cols-5 gap-4 items-end">
                 <div><label className="text-xs text-gray-400 mb-1 block">Lobby (Secs)</label><input type="number" value={lobbyDuration} onChange={e=>setLobbyDuration(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
                 <div><label className="text-xs text-gray-400 mb-1 block">Card Price (ETB)</label><input type="number" value={stakePerCard} onChange={e=>setStakePerCard(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
                 <div><label className="text-xs text-gray-400 mb-1 block">Min Cards</label><input type="number" value={minCards} onChange={e=>setMinCards(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
-                <button type="submit" className="p-2 bg-amber-500 text-black font-bold rounded">Save Rules</button>
+                <div><label className="text-xs text-gray-400 mb-1 block">System Takeover (%)</label><input type="number" value={systemPercentage} onChange={e=>setSystemPercentage(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
+                <div><label className="text-xs text-gray-400 mb-1 block">Ball Speed (Secs)</label><input type="number" step="0.5" value={ballCalloutSpeed} onChange={e=>setBallCalloutSpeed(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded p-2 text-white" /></div>
+                <button type="submit" className="p-2 bg-amber-500 text-black font-bold rounded col-span-full">Save Rules</button>
               </form>
             </div>
 

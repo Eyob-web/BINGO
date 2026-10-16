@@ -6,7 +6,7 @@ interface LiveGameViewProps {
   drawnNumbers: number[];
   lastBall: number | null;
   myCards: { cardId: number; grid: number[][] }[];
-  onBingoWin: () => void;
+  onBingoWin: (winningCards: number[]) => void;
 }
 
 const checkBingo = (grid: number[][], drawn: Set<number>) => {
@@ -43,19 +43,18 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     return 'O';
   };
 
-  // FIX #7: Check for 5-in-a-row Win
   useEffect(() => {
     if (winClaimedRef.current) return;
+    const winningCards: number[] = [];
     for (const card of myCards) {
-       if (checkBingo(card.grid, drawnSet)) {
-          winClaimedRef.current = true;
-          onBingoWin();
-          break;
-       }
+       if (checkBingo(card.grid, drawnSet)) winningCards.push(card.cardId);
+    }
+    if (winningCards.length > 0) {
+       winClaimedRef.current = true;
+       onBingoWin(winningCards);
     }
   }, [drawnNumbers, myCards, onBingoWin]);
 
-  // FIX #2: Dual Voice Audio (Letter TTS -> MP3 Audio)
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
@@ -66,35 +65,23 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
 
     try {
       const audioFile = new Audio(`/audio/${lastBall}.mp3`);
-      
       if ('speechSynthesis' in window) {
          window.speechSynthesis.cancel();
          const utterance = new SpeechSynthesisUtterance(letter);
          utterance.lang = 'en-US';
-         utterance.rate = 1.0;
-         // Speaks the English Letter, then immediately plays the MP3 file!
          utterance.onend = () => {
            audioFile.play().catch(() => {
-             // Fallback if MP3 is missing
              const fallback = new SpeechSynthesisUtterance(phoneticNumber);
-             fallback.lang = 'en-US';
              window.speechSynthesis.speak(fallback);
            });
          };
          window.speechSynthesis.speak(utterance);
-      } else {
-         audioFile.play().catch(() => {});
-      }
+      } else audioFile.play().catch(() => {});
     } catch (err) {}
   }, [lastBall, isAudioMuted]);
 
-  const columns = [
-    { label: 'B', color: 'text-blue-400' }, { label: 'I', color: 'text-purple-400' }, { label: 'N', color: 'text-pink-400' },
-    { label: 'G', color: 'text-[#10B981]' }, { label: 'O', color: 'text-[#F59E0B]' },
-  ];
-
+  const columns = [{ label: 'B', color: 'text-blue-400' }, { label: 'I', color: 'text-purple-400' }, { label: 'N', color: 'text-pink-400' }, { label: 'G', color: 'text-[#10B981]' }, { label: 'O', color: 'text-[#F59E0B]' }];
   const cardCount = myCards.length;
-  const isMulti = cardCount >= 2;
   const isQuad = cardCount >= 3;
 
   return (
@@ -120,7 +107,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
 
       <div className={`flex-1 grid gap-1.5 min-h-0 ${cardCount === 1 ? 'grid-cols-1 max-w-xs mx-auto w-full' : cardCount === 2 ? 'grid-cols-2' : 'grid-cols-2 grid-rows-2'}`}>
         {myCards.map((c) => (
-          <div key={c.cardId} className={`bg-[#121824] border border-[#222E44] rounded-xl flex flex-col justify-between overflow-hidden shadow-md ${isQuad ? 'p-1' : isMulti ? 'p-1.5' : 'p-2.5'}`}>
+          <div key={c.cardId} className={`bg-[#121824] border border-[#222E44] rounded-xl flex flex-col justify-between overflow-hidden shadow-md ${isQuad ? 'p-1' : 'p-2.5'}`}>
             <div className="flex items-center justify-between px-1 mb-0.5 shrink-0">
               <span className={`font-black text-[#F59E0B] ${isQuad ? 'text-[9px]' : 'text-xs'}`}>Card #{c.cardId}</span>
               <span className={`text-gray-500 font-semibold ${isQuad ? 'text-[8px]' : 'text-[10px]'}`}>HAGERE</span>
@@ -139,7 +126,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
                       </div>
                   );
                   return (
-                    <div key={`${r}-${colIdx}`} className={`relative rounded flex items-center justify-center font-black aspect-square transition-colors duration-200 ${isQuad ? 'text-[9px]' : isMulti ? 'text-[11px]' : 'text-sm'} ${isDaubed ? 'bg-[#10B981] border border-[#10B981] text-black shadow-sm font-black' : 'bg-[#141A26] border border-[#222E44] text-white'}`}>
+                    <div key={`${r}-${colIdx}`} className={`relative rounded flex items-center justify-center font-black aspect-square transition-colors duration-200 ${isQuad ? 'text-[9px]' : 'text-sm'} ${isDaubed ? 'bg-[#10B981] border border-[#10B981] text-black shadow-sm font-black' : 'bg-[#141A26] border border-[#222E44] text-white'}`}>
                       {val}{isDaubed && <Check className={`stroke-[4] absolute bottom-0.5 right-0.5 opacity-60 ${isQuad ? 'w-1.5 h-1.5' : 'w-2 h-2'}`} />}
                     </div>
                   );

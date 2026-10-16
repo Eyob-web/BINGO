@@ -5,18 +5,20 @@ const DB_FILE = path.join(__dirname, '..', 'data_store.json');
 
 export interface StoredData {
   balances: Record<string, number>;
-  settings: { lobbyDuration: number; cardPrice: number; minCardsToStart: number; };
+  settings: { lobbyDuration: number; cardPrice: number; minCardsToStart: number; systemPercentage: number; ballCalloutSpeed: number; };
   paymentAccounts: Array<any>;
   transactions: Array<any>;
-  activeRoundCards: Record<string, number[]>; // Saves selected cards persistently
+  activeRoundCards: Record<string, number[]>;
+  houseProfit: number;
 }
 
 const DEFAULT_DATA: StoredData = {
   balances: {},
-  settings: { lobbyDuration: 60, cardPrice: 10, minCardsToStart: 2 },
+  settings: { lobbyDuration: 60, cardPrice: 10, minCardsToStart: 2, systemPercentage: 10, ballCalloutSpeed: 3000 },
   paymentAccounts: [],
   transactions: [],
   activeRoundCards: {},
+  houseProfit: 0,
 };
 
 function readDb(): StoredData {
@@ -29,6 +31,7 @@ function readDb(): StoredData {
     if (!data.paymentAccounts) data.paymentAccounts = [];
     if (!data.transactions) data.transactions = [];
     if (!data.settings) data.settings = DEFAULT_DATA.settings;
+    if (typeof data.houseProfit !== 'number') data.houseProfit = 0;
     if (!data.balances) data.balances = {};
     return data;
   } catch { return DEFAULT_DATA; }
@@ -46,9 +49,9 @@ export const db = {
     writeDb(data);
   },
   getSettings: () => readDb().settings || DEFAULT_DATA.settings,
-  saveSettings: (lobbyDuration: number, cardPrice: number, minCardsToStart: number) => {
+  saveSettings: (lobbyDuration: number, cardPrice: number, minCardsToStart: number, systemPercentage: number, ballCalloutSpeed: number) => {
     const data = readDb();
-    data.settings = { lobbyDuration: Number(lobbyDuration), cardPrice: Number(cardPrice), minCardsToStart: Number(minCardsToStart) };
+    data.settings = { lobbyDuration: Number(lobbyDuration), cardPrice: Number(cardPrice), minCardsToStart: Number(minCardsToStart), systemPercentage: Number(systemPercentage), ballCalloutSpeed: Number(ballCalloutSpeed) };
     writeDb(data);
   },
   getPaymentAccounts: () => readDb().paymentAccounts || [],
@@ -86,6 +89,11 @@ export const db = {
       Object.values(data.activeRoundCards).forEach((arr: any) => { count += arr.length; });
       return count;
   },
+  addHouseProfit: (amount: number) => {
+    const data = readDb();
+    data.houseProfit += amount;
+    writeDb(data);
+  },
   getStats: () => {
     const data = readDb();
     const totalUsers = Object.keys(data.balances).length;
@@ -104,6 +112,6 @@ export const db = {
         }
       }
     });
-    return { totalUsers, depToday, withToday, depAll, withAll };
+    return { totalUsers, depToday, withToday, depAll, withAll, houseProfit: data.houseProfit };
   }
 };

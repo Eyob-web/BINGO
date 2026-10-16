@@ -14,11 +14,12 @@ app.use(express.json({ limit: '10mb' }));
 export const primaryRoom = new BingoRoom('room_1');
 
 app.get('/api/admin/config', (_req, res) => {
-  res.json({ lobbyDuration: primaryRoom.lobbyDuration, cardPrice: primaryRoom.cardPrice, minCardsToStart: primaryRoom.minCardsToStart });
+  const settings = db.getSettings();
+  res.json({ lobbyDuration: settings.lobbyDuration, cardPrice: settings.cardPrice, minCardsToStart: settings.minCardsToStart, systemPercentage: settings.systemPercentage, ballCalloutSpeed: settings.ballCalloutSpeed });
 });
 
 app.post('/api/admin/config', (req, res) => {
-  primaryRoom.updateConfig(Number(req.body.lobbyDuration), Number(req.body.cardPrice), Number(req.body.minCardsToStart));
+  primaryRoom.updateConfig(Number(req.body.lobbyDuration), Number(req.body.cardPrice), Number(req.body.minCardsToStart), Number(req.body.systemPercentage), Number(req.body.ballCalloutSpeed));
   res.json({ success: true });
 });
 
@@ -41,7 +42,6 @@ app.post('/api/admin/payment-methods', (req, res) => {
   res.json({ success: true, account: newAccount });
 });
 
-// FIX #4: Edit Payment Methods
 app.put('/api/admin/payment-methods/:id', (req, res) => {
   const id = String(req.params.id);
   const accounts = db.getPaymentAccounts();
@@ -112,9 +112,9 @@ wss.on('connection', (ws: WebSocket) => {
         const result = primaryRoom.handleSelectCard(authUserId, Number(data?.cardId));
         if (!result.success && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'ERROR', data: { message: result.error } }));
       }
-      // FIX #7: Client claims Bingo
       if (type === 'CLAIM_BINGO' && authUserId) {
-        primaryRoom.claimBingo(authUserId);
+        // Collects winning card IDs sent by the client
+        primaryRoom.claimBingo(authUserId, data?.cardIds || []);
       }
     } catch (err) {}
   });
