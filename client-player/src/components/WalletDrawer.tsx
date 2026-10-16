@@ -1,16 +1,22 @@
 import { useState, useEffect } from 'react';
 import { X, Upload } from 'lucide-react';
 
-export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTab = 'DEPOSIT' }: any) => {
+export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTab = 'DEPOSIT', paymentMethods = [] }: any) => {
   const [tab, setTab] = useState<'DEPOSIT' | 'WITHDRAW'>(initialTab);
   const [amount, setAmount] = useState('');
-  const [method, setMethod] = useState('Telebirr');
-  const [txRef, setTxRef] = useState(''); // Transaction ID or Account Number
+  const [method, setMethod] = useState('');
+  const [txRef, setTxRef] = useState('');
   const [screenshot, setScreenshot] = useState<string | undefined>(undefined);
 
+  // Filters accounts by type so Deposit only shows deposit accounts
+  const availableMethods = paymentMethods.filter((m: any) => m.type === tab);
+
   useEffect(() => { 
-    if (isOpen) { setTab(initialTab); setAmount(''); setTxRef(''); setScreenshot(undefined); } 
-  }, [isOpen, initialTab]);
+    if (isOpen) { 
+      setTab(initialTab); setAmount(''); setTxRef(''); setScreenshot(undefined); 
+      if (availableMethods.length > 0) setMethod(availableMethods[0].provider);
+    } 
+  }, [isOpen, initialTab, paymentMethods]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -42,8 +48,13 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
             
             <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Payment Method</label>
             <select value={method} onChange={e=>setMethod(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white mb-4">
-               <option value="Telebirr">Telebirr</option>
-               <option value="CBE">CBE Birr</option>
+               {availableMethods.length > 0 ? (
+                 availableMethods.map((m: any) => (
+                   <option key={m.id} value={m.provider}>{m.provider} - {m.accountName}</option>
+                 ))
+               ) : (
+                 <option value="None">No methods available</option>
+               )}
             </select>
 
             {tab === 'DEPOSIT' ? (

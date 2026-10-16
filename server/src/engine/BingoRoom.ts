@@ -33,6 +33,12 @@ export class BingoRoom {
     this.startLobbyTimer();
   }
 
+  // FIX: Calculates the exact prize the player will get (minus house cut)
+  public getPrizePool(): number {
+    const takePercentage = db.getSettings().systemPercentage || 0;
+    return this.totalPool * (1 - (takePercentage / 100));
+  }
+
   public getAllTakenCards(): number[] {
     const allTaken = new Set<number>();
     this.connectedClients.forEach(p => {
@@ -55,7 +61,7 @@ export class BingoRoom {
     const selectedCards = db.getActiveCards(userId);
     this.connectedClients.set(userId, { userId, username, ws, selectedCards });
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'ROOM_STATE', data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, selectedCards, takenCards: this.getAllTakenCards(), drawnNumbers: this.drawnNumbers, balance } }));
+      ws.send(JSON.stringify({ type: 'ROOM_STATE', data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, prizePool: this.getPrizePool(), selectedCards, takenCards: this.getAllTakenCards(), drawnNumbers: this.drawnNumbers, balance } }));
     }
     this.broadcastPlayerList();
   }
@@ -93,8 +99,8 @@ export class BingoRoom {
     db.setActiveCards(userId, cards);
     player.selectedCards = cards;
 
-    if (player.ws.readyState === WebSocket.OPEN) player.ws.send(JSON.stringify({ type: 'CARD_SELECTION_UPDATED', data: { selectedCards: cards, balance: updatedBalance, totalPool: this.totalPool, takenCards: this.getAllTakenCards() } }));
-    this.broadcast({ type: 'POOL_UPDATED', data: { totalPool: this.totalPool, takenCards: this.getAllTakenCards() } });
+    if (player.ws.readyState === WebSocket.OPEN) player.ws.send(JSON.stringify({ type: 'CARD_SELECTION_UPDATED', data: { selectedCards: cards, balance: updatedBalance, totalPool: this.totalPool, prizePool: this.getPrizePool(), takenCards: this.getAllTakenCards() } }));
+    this.broadcast({ type: 'POOL_UPDATED', data: { totalPool: this.totalPool, prizePool: this.getPrizePool(), takenCards: this.getAllTakenCards() } });
     this.broadcastPlayerList();
     return { success: true };
   }
@@ -132,7 +138,7 @@ export class BingoRoom {
     const settings = db.getSettings();
     const calloutSpeed = settings.ballCalloutSpeed || 3000;
 
-    this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.totalPool, drawnNumbers: this.drawnNumbers } });
+    this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.totalPool, prizePool: this.getPrizePool(), drawnNumbers: this.drawnNumbers } });
     
     this.gameInterval = setInterval(() => {
       if (this.drawPile.length === 0) {
@@ -162,7 +168,6 @@ export class BingoRoom {
 
     db.addHouseProfit(houseCut);
     
-    // FIX #2: Immediately update and push the winner's new balance to their mobile app
     const newBalance = db.getBalance(userId) + winAmount;
     db.setBalance(userId, newBalance);
     if (player.ws.readyState === WebSocket.OPEN) {

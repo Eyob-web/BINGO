@@ -35,14 +35,14 @@ const generateBingoGrid = (cardId: number) => {
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [ws, setWs] = useState<WebSocket | null>(null);
-  
-  // FIXED: Restored the isConnected state here!
   const [isConnected, setIsConnected] = useState(false);
   
   const [gameStatus, setGameStatus] = useState<'LOBBY' | 'PLAYING' | 'ENDED'>('LOBBY');
   const [lobbyTime, setLobbyTime] = useState(60);
   const [cardPrice, setCardPrice] = useState(10);
-  const [totalPot, setTotalPot] = useState(0);
+  
+  // FIX: Tracks the deducted Net Prize Pool instead of the raw total pot
+  const [prizePool, setPrizePool] = useState(0); 
   
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
   const [takenCards, setTakenCards] = useState<number[]>([]);
@@ -52,16 +52,24 @@ export default function App() {
   const [balance, setBalance] = useState(0);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletTab, setWalletTab] = useState<'DEPOSIT' | 'WITHDRAW'>('DEPOSIT');
+  
+  // FIX: Fetches dynamic payment methods from Admin
+  const [paymentMethods, setPaymentMethods] = useState<any[]>([]);
+
   const pingIntervalRef = useRef<number | null>(null);
   const cardGridsRef = useRef<Record<number, number[][]>>({});
 
-  // THE AUDIO UNLOCKER: Grants permission to the background audio player on first tap
+  useEffect(() => {
+    fetch('https://hagere-bingo-server.onrender.com/api/payment-methods')
+      .then(r => r.json())
+      .then(d => setPaymentMethods(d.accounts || []))
+      .catch(e => console.error(e));
+  }, []);
+
   useEffect(() => {
     const unlockAudio = () => {
       const audioEl = document.getElementById('global-audio-player') as HTMLAudioElement;
-      if (audioEl) {
-          audioEl.play().then(() => audioEl.pause()).catch(() => {});
-      }
+      if (audioEl) { audioEl.play().then(() => audioEl.pause()).catch(() => {}); }
       if ('speechSynthesis' in window) {
         const silentMsg = new SpeechSynthesisUtterance('');
         silentMsg.volume = 0;
@@ -87,17 +95,19 @@ export default function App() {
     setUser({ ...u, username: validName, display_name: validName });
   }, []);
 
-  // BINGO VOICE CELEBRATION
+  // AUDIO FIX: Forcefully cancels any previous speech before saying BINGO
   useEffect(() => {
     if (gameStatus === 'ENDED') {
       try {
         if ('speechSynthesis' in window) {
           window.speechSynthesis.cancel();
-          const msg = new SpeechSynthesisUtterance("BINGO! We have a winner!");
-          msg.lang = 'en-US';
-          msg.rate = 0.9;
-          msg.volume = 1;
-          window.speechSynthesis.speak(msg);
+          setTimeout(() => {
+             const msg = new SpeechSynthesisUtterance("BINGO! We have a winner!");
+             msg.lang = 'en-US';
+             msg.rate = 0.9;
+             msg.volume = 1;
+             window.speechSynthesis.speak(msg);
+          }, 100);
         }
       } catch (e) {}
     }
@@ -111,9 +121,7 @@ export default function App() {
       socket = new WebSocket('wss://hagere-bingo-server.onrender.com');
 
       socket.onopen = () => {
-        // FIXED: Updates connection status when the socket opens
         setIsConnected(true);
-        
         socket.send(JSON.stringify({ type: 'AUTH', data: { userId: user.id, username: user.display_name, first_name: user.first_name } }));
         pingIntervalRef.current = window.setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'PING' })); }, 10000);
       };
@@ -122,40 +130,35 @@ export default function App() {
         try {
           const { type, data } = JSON.parse(event.data);
           if (type === 'ROOM_STATE') {
-            setGameStatus(data.status || 'LOBBY'); setLobbyTime(data.remainingTime || 0); setCardPrice(data.cardPrice || 10); setTotalPot(data.totalPool || 0);
+            setGameStatus(data.status || 'LOBBY'); setLobbyTime(data.remainingTime || 0); setCardPrice(data.cardPrice || 10); 
+            setPrizePool(data.prizePool || 0);
             setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []); setBalance(data.balance || 0);
           } else if (type === 'ROOM_CONFIG_UPDATED') {
             setCardPrice(data.cardPrice || 10); setLobbyTime(data.remainingTime || 0);
           } else if (type === 'CARD_SELECTION_UPDATED') {
             setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); setBalance(data.balance || 0);
-            setTotalPot(data.totalPool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
+            setPrizePool(data.prizePool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'TIMER_TICK') {
             setLobbyTime(data.remainingTime || 0); setGameStatus(data.status || 'LOBBY');
           } else if (type === 'GAME_STARTED') {
-            setGameStatus('PLAYING'); setTotalPot(data.totalPool || 0); setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
+            setGameStatus('PLAYING'); setPrizePool(data.prizePool || 0); setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
           } else if (type === 'NUMBER_DRAWN') {
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
           } else if (type === 'POOL_UPDATED') {
-            setTotalPot(data.totalPool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
+            setPrizePool(data.prizePool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'GAME_OVER') {
             setGameStatus('ENDED'); setWinnerInfo(data);
           } else if (type === 'ROOM_RESET') {
             if (data.hardReset) { setSelectedCards([]); setTakenCards([]); cardGridsRef.current = {}; }
-            setGameStatus('LOBBY'); setWinnerInfo(null); setTotalPot(0); setLobbyTime(data.remainingTime || 60); setDrawnNumbers([]);
+            setGameStatus('LOBBY'); setWinnerInfo(null); setPrizePool(0); setLobbyTime(data.remainingTime || 60); setDrawnNumbers([]);
           } else if (type === 'BALANCE_UPDATED') {
             setBalance(data.balance || 0);
           } else if (type === 'ERROR') { alert(data.message); }
         } catch (err) {}
       };
 
-      socket.onclose = () => { 
-        // FIXED: Updates connection status when the socket drops
-        setIsConnected(false); 
-        
-        if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); 
-        if (isMounted) setTimeout(connect, 2000); 
-      };
+      socket.onclose = () => { setIsConnected(false); if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (isMounted) setTimeout(connect, 2000); };
       setWs(socket);
     };
 
@@ -191,7 +194,6 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      {/* THE GLOBAL AUDIO PLAYER: Fixes Mobile Audio Blocking */}
       <audio id="global-audio-player" className="hidden" preload="auto" />
 
       <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20 relative">
@@ -221,7 +223,8 @@ export default function App() {
 
         {gameStatus === 'LOBBY' ? (
           <LobbyView 
-            currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} totalPool={totalPot || 0}
+            currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} 
+            totalPool={prizePool} // UI now strictly shows the Net Prize
             stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []}
             lockedCards={(takenCards || []).map(id => ({ cardId: id, userId: 0, username: 'Taken' }))}
             walletBalance={balance || 0} onOpenWallet={openWalletDirectly} onToggleCard={handleSelectCard}
@@ -240,6 +243,7 @@ export default function App() {
         <WalletDrawer 
            isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} 
            onDeposit={handleDeposit} onWithdraw={handleWithdraw} initialTab={walletTab} 
+           paymentMethods={paymentMethods} // Passes the Admin's methods down
         />
       </div>
     </ErrorBoundary>

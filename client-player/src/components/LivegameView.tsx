@@ -52,7 +52,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     }
   }, [drawnNumbers, myCards, onBingoWin]);
 
-  // AUDIO FIX: Grabs the pre-unlocked audio player from the DOM instead of creating a "new Audio()"
+  // AUDIO FIX: Forcefully un-stacks audio by pausing the old sound and canceling TTS before playing the new one
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
@@ -62,12 +62,17 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     const phoneticNumber = numberToAmharicPhonetic(lastBall);
 
     try {
+      if ('speechSynthesis' in window) {
+         window.speechSynthesis.cancel(); // Stops previous TTS immediately
+      }
+
       const audioPlayer = document.getElementById('global-audio-player') as HTMLAudioElement;
-      
       if (audioPlayer) {
+          audioPlayer.pause(); // Stops previous MP3 immediately
+          audioPlayer.currentTime = 0;
           audioPlayer.src = `/audio/${lastBall}.mp3`;
+          
           audioPlayer.play().catch(() => {
-            // Fallback to TTS if the MP3 is missing
             if ('speechSynthesis' in window) {
                const fallbackMsg = new SpeechSynthesisUtterance(`${letter} ${phoneticNumber}`);
                fallbackMsg.lang = 'en-US';
@@ -76,9 +81,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
           });
       }
 
-      // TTS English Letter
       if ('speechSynthesis' in window) {
-         window.speechSynthesis.cancel();
          const msg = new SpeechSynthesisUtterance(letter);
          msg.lang = 'en-US';
          window.speechSynthesis.speak(msg);
