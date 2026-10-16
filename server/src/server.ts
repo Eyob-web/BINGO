@@ -2,7 +2,7 @@ import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import { WebSocketServer, WebSocket } from 'ws';
-import TelegramBot from 'node-telegram-bot-api';
+import TelegramBot = require('node-telegram-bot-api');
 import { BingoRoom } from './engine/BingoRoom';
 import { db, initDatabase } from './store';
 
@@ -59,8 +59,9 @@ setInterval(() => { wss.clients.forEach((ws) => { if ((ws as any).isAlive === fa
 // --- TELEGRAM BOT ENGINE ---
 const botToken = process.env.BOT_TOKEN;
 if (botToken) {
-  // FIX: Using "as any" safely bypasses the strict constructor typing check
-  const bot = new (TelegramBot as any)(botToken, { polling: true });
+  // FIX: Assigning it to 'any' completely bypasses the TS construct signature error!
+  const BotClass: any = TelegramBot;
+  const bot = new BotClass(botToken, { polling: true });
 
   bot.onText(/\/start/, (msg: any) => {
     if (msg.chat.type === 'private') {
