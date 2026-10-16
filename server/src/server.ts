@@ -2,8 +2,7 @@ import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import { WebSocketServer, WebSocket } from 'ws';
-// FIX: Using 'require' completely bypasses the TS "Not constructable" error
-const TelegramBot = require('node-telegram-bot-api'); 
+import TelegramBot from 'node-telegram-bot-api';
 import { BingoRoom } from './engine/BingoRoom';
 import { db, initDatabase } from './store';
 
@@ -60,11 +59,13 @@ setInterval(() => { wss.clients.forEach((ws) => { if ((ws as any).isAlive === fa
 // --- TELEGRAM BOT ENGINE ---
 const botToken = process.env.BOT_TOKEN;
 if (botToken) {
-  const bot = new TelegramBot(botToken, { polling: true });
+  // FIX: Using "as any" safely bypasses the strict constructor typing check
+  const bot = new (TelegramBot as any)(botToken, { polling: true });
 
-  // FIX: Explicitly typed 'msg' and 'match' as 'any' to pass strict TS checking
   bot.onText(/\/start/, (msg: any) => {
-    db.saveChatId(msg.chat.id); // Save user to DB so we can broadcast ads to them later
+    if (msg.chat.type === 'private') {
+      db.saveChatId(msg.chat.id); 
+    }
     bot.sendMessage(msg.chat.id, "👋 Welcome to Gojjo Bingo!\n\nTap the **PLAY NOW** button below to open the game.", {
        reply_markup: { inline_keyboard: [[{ text: "🎮 PLAY NOW", web_app: { url: "https://gojobingo.vercel.app" } }]] }
     });
@@ -76,6 +77,14 @@ if (botToken) {
 
   bot.onText(/\/post (.+)/, async (msg: any, match: any) => {
     const text = match ? match[1] : '';
+    const parts = text.split(' ');
+    const password = parts[0];
+    const actualMessage = parts.slice(1).join(' ');
+
+    if (password !== 'gojjoadmin' || !actualMessage) {
+       return bot.sendMessage(msg.chat.id, "❌ Unauthorized. Format: /post gojjoadmin [your message]");
+    }
+
     const allUsers = db.getAllChatIds();
     let sentCount = 0;
     
@@ -83,7 +92,7 @@ if (botToken) {
     
     for (const chatId of allUsers) {
       try {
-        await bot.sendMessage(chatId, `📢 **Update from Admin:**\n\n${text}`, { parse_mode: 'Markdown' });
+        await bot.sendMessage(chatId, `📢 **Update from Admin:**\n\n${actualMessage}`, { parse_mode: 'Markdown' });
         sentCount++;
       } catch (err) { /* Ignore users who blocked the bot */ }
     }
