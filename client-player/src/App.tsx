@@ -50,14 +50,33 @@ export default function App() {
   const [balance, setBalance] = useState(0);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const pingIntervalRef = useRef<number | null>(null);
+  const cardGridsRef = useRef<Record<number, number[][]>>({});
 
   useEffect(() => {
     let u = { id: 'Demo_' + Math.floor(Math.random() * 1000), username: 'Demo', first_name: 'Player' };
     if (WebApp) {
       try { WebApp.ready(); WebApp.expand(); if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user; } catch (e) {}
     }
-    setUser({ ...u, display_name: u.username || u.first_name || 'Player' });
+    // FIX #1: Forces first_name to display if username is empty
+    const validName = u.username || u.first_name || 'Player';
+    setUser({ ...u, display_name: validName, username: validName });
   }, []);
+
+  // FIX #4: Says "BINGO!" out loud
+  useEffect(() => {
+    if (gameStatus === 'ENDED') {
+      try {
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          const msg = new SpeechSynthesisUtterance("BINGO! We have a winner!");
+          msg.lang = 'en-US';
+          msg.rate = 1.0;
+          msg.pitch = 1.2;
+          window.speechSynthesis.speak(msg);
+        }
+      } catch (e) {}
+    }
+  }, [gameStatus]);
 
   useEffect(() => {
     if (!user) return;
@@ -95,7 +114,7 @@ export default function App() {
           } else if (type === 'GAME_OVER') {
             setGameStatus('ENDED'); setWinnerInfo(data);
           } else if (type === 'ROOM_RESET') {
-            if (data.hardReset) { setSelectedCards([]); setTakenCards([]); }
+            if (data.hardReset) { setSelectedCards([]); setTakenCards([]); cardGridsRef.current = {}; }
             setGameStatus('LOBBY'); setWinnerInfo(null); setTotalPot(0); setLobbyTime(data.remainingTime || 60); setDrawnNumbers([]);
           } else if (type === 'BALANCE_UPDATED') {
             setBalance(data.balance || 0);
@@ -170,7 +189,10 @@ export default function App() {
           <LiveGameView 
             drawnNumbers={drawnNumbers || []}
             lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
-            myCards={(selectedCards || []).map(id => ({ cardId: id, grid: generateBingoGrid(id) }))}
+            myCards={(selectedCards || []).map(id => {
+              if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id);
+              return { cardId: id, grid: cardGridsRef.current[id] };
+            })}
             onBingoWin={handleBingoWin}
           />
         )}

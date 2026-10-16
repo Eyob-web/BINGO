@@ -32,6 +32,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
   const [isAudioMuted, setIsAudioMuted] = useState(false);
   const announcedBallsRef = useRef<Set<number>>(new Set());
   const winClaimedRef = useRef(false);
+  const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const drawnSet = new Set(drawnNumbers);
 
   const getBallLetter = (n: number | null) => {
@@ -55,6 +56,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     }
   }, [drawnNumbers, myCards, onBingoWin]);
 
+  // FIX #3: Safer audio handling. Bypasses the buggy onend event entirely.
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
@@ -64,19 +66,30 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     const phoneticNumber = numberToAmharicPhonetic(lastBall);
 
     try {
+      if (currentAudioRef.current) {
+         currentAudioRef.current.pause();
+         currentAudioRef.current.currentTime = 0;
+      }
+      
       const audioFile = new Audio(`/audio/${lastBall}.mp3`);
+      currentAudioRef.current = audioFile;
+
+      // 1. Play the native Amharic MP3
+      audioFile.play().catch(() => {
+         // Fallback ONLY if MP3 fails
+         if ('speechSynthesis' in window) {
+            const fallback = new SpeechSynthesisUtterance(phoneticNumber);
+            window.speechSynthesis.speak(fallback);
+         }
+      });
+
+      // 2. Say the English Letter instantly alongside it
       if ('speechSynthesis' in window) {
          window.speechSynthesis.cancel();
          const utterance = new SpeechSynthesisUtterance(letter);
          utterance.lang = 'en-US';
-         utterance.onend = () => {
-           audioFile.play().catch(() => {
-             const fallback = new SpeechSynthesisUtterance(phoneticNumber);
-             window.speechSynthesis.speak(fallback);
-           });
-         };
          window.speechSynthesis.speak(utterance);
-      } else audioFile.play().catch(() => {});
+      }
     } catch (err) {}
   }, [lastBall, isAudioMuted]);
 

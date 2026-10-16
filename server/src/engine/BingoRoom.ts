@@ -123,7 +123,6 @@ export class BingoRoom {
     this.status = 'PLAYING';
     this.drawnNumbers = [];
     
-    // 100% Fair Randomization (Fisher-Yates Shuffle)
     this.drawPile = Array.from({length: 75}, (_, i) => i + 1);
     for (let i = this.drawPile.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
@@ -144,7 +143,6 @@ export class BingoRoom {
       
       const nextNum = this.drawPile.pop()!;
       this.drawnNumbers.push(nextNum);
-      
       this.broadcast({ type: 'NUMBER_DRAWN', data: { number: nextNum, drawnNumbers: this.drawnNumbers } });
     }, calloutSpeed);
   }
@@ -163,7 +161,13 @@ export class BingoRoom {
     const winAmount = this.totalPool - houseCut;
 
     db.addHouseProfit(houseCut);
-    db.setBalance(userId, db.getBalance(userId) + winAmount);
+    
+    // FIX #2: Immediately update and push the winner's new balance to their mobile app
+    const newBalance = db.getBalance(userId) + winAmount;
+    db.setBalance(userId, newBalance);
+    if (player.ws.readyState === WebSocket.OPEN) {
+      player.ws.send(JSON.stringify({ type: 'BALANCE_UPDATED', data: { balance: newBalance } }));
+    }
 
     this.broadcast({ type: 'GAME_OVER', data: { winnerName: player.username, winAmount, winningCards: winningCardIds } });
     setTimeout(() => this.resetToLobby(true), 8000);
