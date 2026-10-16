@@ -4,6 +4,7 @@ import { LobbyView } from './components/LobbyView';
 import { LiveGameView } from './components/LivegameView';
 import { TopHeader } from './components/TopHeader';
 import { WalletDrawer } from './components/WalletDrawer';
+import { CheckoutModal } from './components/CheckoutModal'; // NEW: Smart Checkout Modal
 
 const WebApp = (window as any).Telegram?.WebApp;
 
@@ -48,7 +49,13 @@ export default function App() {
   const [drawnNumbers, setDrawnNumbers] = useState<number[]>([]);
   const [winnerInfo, setWinnerInfo] = useState<{winnerName: string, winAmount: number, winningCards: number[]} | null>(null);
   
+  // DUAL WALLET STATE
   const [balance, setBalance] = useState(0);
+  const [bonusBalance, setBonusBalance] = useState(0);
+  
+  // SMART CHECKOUT STATE
+  const [checkoutCardId, setCheckoutCardId] = useState<number | null>(null);
+
   const [isWalletOpen, setIsWalletOpen] = useState(false);
   const [walletTab, setWalletTab] = useState<'DEPOSIT' | 'WITHDRAW'>('DEPOSIT');
   const [paymentMethods, setPaymentMethods] = useState<any[]>([]);
@@ -60,6 +67,19 @@ export default function App() {
     fetch('https://hagere-bingo-server.onrender.com/api/payment-methods')
       .then(r => r.json()).then(d => setPaymentMethods(d.accounts || [])).catch(e => console.error(e));
   }, []);
+
+  // NEW: Fetch Wallet Balances on Boot
+  useEffect(() => {
+    if (user && user.id) {
+      fetch(`https://hagere-bingo-server.onrender.com/api/user/profile/${user.id}`)
+        .then(res => res.json())
+        .then(data => {
+          setBalance(data.mainBalance || 0);
+          setBonusBalance(data.bonusBalance || 0);
+        })
+        .catch(() => {});
+    }
+  }, [user]);
 
   useEffect(() => {
     const unlockAudio = () => {
@@ -112,11 +132,12 @@ export default function App() {
           if (type === 'ROOM_STATE') {
             setGameStatus(data.status || 'LOBBY'); setLobbyTime(data.remainingTime || 0); setCardPrice(data.cardPrice || 10); setPrizePool(data.prizePool || 0);
             setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
-            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []); setBalance(data.balance || 0);
+            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []); 
+            if (data.balance !== undefined) setBalance(data.balance);
           } else if (type === 'ROOM_CONFIG_UPDATED') {
             setCardPrice(data.cardPrice || 10); setLobbyTime(data.remainingTime || 0);
           } else if (type === 'CARD_SELECTION_UPDATED') {
-            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); setBalance(data.balance || 0);
+            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); 
             setPrizePool(data.prizePool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'TIMER_TICK') {
             setLobbyTime(data.remainingTime || 0); setGameStatus(data.status || 'LOBBY');
@@ -125,15 +146,28 @@ export default function App() {
           } else if (type === 'NUMBER_DRAWN') {
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
           } else if (type === 'POOL_UPDATED') {
-            setPrizePool(data.prizePool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
+            setPrizePool(data.totalPool || data.prizePool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'GAME_OVER') {
             setGameStatus('ENDED'); setWinnerInfo(data);
           } else if (type === 'ROOM_RESET') {
             if (data.hardReset) { setSelectedCards([]); setTakenCards([]); cardGridsRef.current = {}; }
             setGameStatus('LOBBY'); setWinnerInfo(null); setPrizePool(0); setLobbyTime(data.remainingTime || 60); setDrawnNumbers([]);
-          } else if (type === 'BALANCE_UPDATED') {
-            setBalance(data.balance || 0);
-          } else if (type === 'ERROR') { alert(data.message); }
+          } else if (type === 'BALANCE_UPDATED' || type === 'CARD_PURCHASED') {
+            // NEW: Dual-Wallet Balance Listeners
+            if (data.balance !== undefined) setBalance(data.balance);
+            if (data.mainBalance !== undefined) setBalance(data.mainBalance);
+            if (data.bonusBalance !== undefined) setBonusBalance(data.bonusBalance);
+            if (type === 'CARD_PURCHASED' && data.cardId) {
+               setSelectedCards(prev => [...prev, data.cardId]); // Sync locally immediately
+            }
+          } else if (type === 'WAGERING_UNLOCKED') {
+            // NEW: Wagering Milestone Event
+            alert(`🎊 WAGERING COMPLETE! 🎊\n\n${data.message}`);
+            if (data.newMainBalance !== undefined) setBalance(data.newMainBalance);
+            if (data.newBonusBalance !== undefined) setBonusBalance(data.newBonusBalance);
+          } else if (type === 'ERROR') { 
+            alert(data.message); 
+          }
         } catch (err) {}
       };
 
@@ -145,9 +179,24 @@ export default function App() {
     return () => { isMounted = false; if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (socket) socket.close(); };
   }, [user]);
 
+  // SMART CHECKOUT HANDLERS
   const handleSelectCard = (cardId: number) => {
-    if (!selectedCards.includes(cardId) && selectedCards.length >= 4) return alert("Maximum 4 cards allowed per player!");
-    if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'SELECT_CARD', data: { cardId } }));
+    if (selectedCards.includes(cardId)) return;
+    if (takenCards.includes(cardId)) return;
+    if (selectedCards.length >= 4) return alert("Maximum 4 cards allowed per player!");
+    
+    // Intercepts the click and opens the checkout prompt instead of sending WS immediately
+    setCheckoutCardId(cardId);
+  };
+
+  const executeCardPurchase = (walletType: 'MAIN' | 'BONUS') => {
+    if (checkoutCardId !== null && ws && ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ 
+        type: 'SELECT_CARD', 
+        data: { cardId: checkoutCardId, walletType } 
+      }));
+      setCheckoutCardId(null);
+    }
   };
 
   const handleBingoWin = (cardIds: number[]) => { if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'CLAIM_BINGO', data: { cardIds } })); };
@@ -169,7 +218,7 @@ export default function App() {
     <ErrorBoundary>
       <audio id="global-audio-player" className="hidden" preload="auto" />
 
-      {/* STRICT PC/MOBILE WRAPPER: Forces the app to always look like a phone, blocking PC stretching */}
+      {/* STRICT PC/MOBILE WRAPPER */}
       <div className="bg-black min-h-screen w-full flex justify-center items-start overflow-hidden">
         <div className="w-full max-w-[430px] bg-[#0A0D14] min-h-screen relative text-white font-sans shadow-2xl border-x border-[#1E293B] overflow-x-hidden flex flex-col">
           
@@ -198,14 +247,26 @@ export default function App() {
               />
             ) : (
               <LiveGameView 
-                drawnNumbers={drawnNumbers || []} lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
-                myCards={(selectedCards || []).map(id => { if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id); return { cardId: id, grid: cardGridsRef.current[id] }; })}
-                onBingoWin={handleBingoWin}
-              />
+              drawnNumbers={drawnNumbers || []} lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
+              myCards={(selectedCards || []).map(id => { if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id); return { cardId: id, grid: cardGridsRef.current[id] }; })}
+              onBingoWin={handleBingoWin}
+            />
             )}
           </div>
 
           <WalletDrawer isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} onDeposit={handleDeposit} onWithdraw={handleWithdraw} initialTab={walletTab} paymentMethods={paymentMethods} />
+          
+          {/* THE SMART CHECKOUT MODAL */}
+          <CheckoutModal 
+            isOpen={checkoutCardId !== null}
+            onClose={() => setCheckoutCardId(null)}
+            onConfirmPurchase={executeCardPurchase}
+            selectedCardsCount={1}
+            cardPrice={cardPrice}
+            mainBalance={balance}
+            bonusBalance={bonusBalance}
+          />
+
         </div>
       </div>
     </ErrorBoundary>

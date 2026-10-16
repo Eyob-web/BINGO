@@ -15,8 +15,19 @@ export const primaryRoom = new BingoRoom('room_1');
 
 // --- EXPRESS ROUTES ---
 app.get('/api/admin/config', (_req, res) => { const s = db.getSettings(); res.json(s); });
-app.post('/api/admin/config', (req, res) => { primaryRoom.updateConfig(Number(req.body.lobbyDuration), Number(req.body.cardPrice), Number(req.body.minCardsToStart), Number(req.body.systemPercentage), Number(req.body.ballCalloutSpeed)); res.json({ success: true }); });
-app.get('/api/admin/stats', (_req, res) => { res.json({ activePlayers: primaryRoom.connectedClients.size, totalPool: primaryRoom.totalPool, currentRound: primaryRoom.status, remainingTime: primaryRoom.remainingTime, cardPrice: primaryRoom.cardPrice, ...db.getStats() }); });
+app.post('/api/admin/config', (req, res) => { 
+  db.saveSettings(
+    Number(req.body.lobbyDuration), 
+    Number(req.body.cardPrice), 
+    Number(req.body.minCardsToStart), 
+    Number(req.body.systemPercentage), 
+    Number(req.body.ballCalloutSpeed),
+    Number(req.body.referralBonusAmount), // NEW
+    Number(req.body.wageringMultiplier)   // NEW
+  );
+  primaryRoom.updateConfig(Number(req.body.lobbyDuration), Number(req.body.cardPrice), Number(req.body.minCardsToStart), Number(req.body.systemPercentage), Number(req.body.ballCalloutSpeed)); 
+  res.json({ success: true }); 
+});app.get('/api/admin/stats', (_req, res) => { res.json({ activePlayers: primaryRoom.connectedClients.size, totalPool: primaryRoom.totalPool, currentRound: primaryRoom.status, remainingTime: primaryRoom.remainingTime, cardPrice: primaryRoom.cardPrice, ...db.getStats() }); });
 app.get('/api/admin/players', (_req, res) => { res.json({ players: Array.from(primaryRoom.connectedClients.values()).map(p => ({ id: p.userId, username: p.username, balance: db.getBalance(p.userId), cards: db.getActiveCards(p.userId).length })) }); });
 app.get('/api/payment-methods', (_req, res) => res.json({ accounts: db.getPaymentAccounts() }));
 app.post('/api/admin/payment-methods', (req, res) => { const a = db.getPaymentAccounts(); const n = { id: Date.now().toString(), type: req.body.type || 'DEPOSIT', provider: req.body.provider, accountNumber: req.body.accountNumber, accountName: req.body.accountName, instructions: req.body.instructions, isActive: true }; a.push(n); db.savePaymentAccounts(a); res.json({ success: true }); });
