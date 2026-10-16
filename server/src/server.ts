@@ -2,6 +2,11 @@ import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import { WebSocketServer, WebSocket } from 'ws';
+
+// HYBRID IMPORT: Automatically resolves the correct module structure for both TS and Render
+import BotLib from 'node-telegram-bot-api';
+const TelegramBot = (BotLib as any).default || BotLib;
+
 import { BingoRoom } from './engine/BingoRoom';
 import { db, initDatabase } from './store';
 
@@ -58,12 +63,7 @@ setInterval(() => { wss.clients.forEach((ws) => { if ((ws as any).isAlive === fa
 // --- TELEGRAM BOT ENGINE ---
 const botToken = process.env.BOT_TOKEN;
 if (botToken) {
-  // THE ULTIMATE BYPASS: This completely hides the Telegram library from the strict 
-  // TypeScript compiler. It hands the library directly to Node.js at runtime, 
-  // ensuring the Constructor is loaded perfectly without any ".default" wrappers.
-  const nativeRequire = typeof module !== 'undefined' && module.require ? module.require : require;
-  const TelegramBot = nativeRequire('node-telegram-bot-api');
-
+  // Uses the hybrid TelegramBot instance created at the top of the file
   const bot = new TelegramBot(botToken, { polling: true });
 
   bot.onText(/\/start/, (msg: any) => {
