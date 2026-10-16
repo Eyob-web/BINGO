@@ -4,47 +4,31 @@ import { Clock, Coins, Layers, Search, AlertCircle, ArrowUpRight, ArrowDownLeft 
 export interface LockedCardInfo { cardId: number; userId: number; username: string; }
 
 interface LobbyViewProps {
-  currentUserId: number | string;
-  timeRemaining: number;
-  roomStatus: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
-  totalPool: number;
-  stakeAmount: number;
-  selectedCardIds: number[];
-  lockedCards: LockedCardInfo[];
-  walletBalance: number;
-  onOpenWallet: () => void;
-  onToggleCard: (cardId: number) => void;
+  currentUserId: number | string; timeRemaining: number; roomStatus: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
+  totalPool: number; stakeAmount: number; selectedCardIds: number[]; lockedCards: LockedCardInfo[]; walletBalance: number;
+  onOpenWallet: (tab: 'DEPOSIT' | 'WITHDRAW') => void; onToggleCard: (cardId: number) => void;
 }
 
 const TOTAL_CARDS = 600;
 
-export const LobbyView: React.FC<LobbyViewProps> = ({
-  currentUserId, timeRemaining, roomStatus, totalPool, stakeAmount, selectedCardIds, lockedCards, walletBalance, onOpenWallet, onToggleCard,
-}) => {
+export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaining, roomStatus, totalPool, stakeAmount, selectedCardIds, lockedCards, walletBalance, onOpenWallet, onToggleCard }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const lockedMap = new Map<number, LockedCardInfo>();
   lockedCards.forEach((c) => lockedMap.set(c.cardId, c));
 
-  const allCardIds = Array.from({ length: TOTAL_CARDS }, (_, i) => i + 1);
-  const filteredCards = allCardIds.filter((id) => {
-    if (!searchQuery) return true;
-    return id.toString().includes(searchQuery.trim());
-  });
-
+  const filteredCards = Array.from({ length: TOTAL_CARDS }, (_, i) => i + 1).filter((id) => !searchQuery || id.toString().includes(searchQuery.trim()));
   const isBalanceZero = walletBalance < stakeAmount;
 
   return (
     <div className="flex flex-col h-full space-y-3 pb-6 px-3">
       
-      {/* NEW FIX #4: DEPOSIT & WITHDRAW ACTION BUTTONS */}
+      {/* FIX #3: Direct Tabs mapping */}
       <div className="grid grid-cols-2 gap-3 mt-4">
-        <button onClick={onOpenWallet} className="flex items-center justify-center space-x-2 bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 rounded-xl font-black text-xs uppercase tracking-wide shadow-lg shadow-emerald-500/20 active:scale-95 transition-all">
-          <ArrowDownLeft className="w-4 h-4" />
-          <span>Deposit</span>
+        <button onClick={() => onOpenWallet('DEPOSIT')} className="flex items-center justify-center space-x-2 bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 rounded-xl font-black text-xs uppercase tracking-wide shadow-lg shadow-emerald-500/20 active:scale-95 transition-all">
+          <ArrowDownLeft className="w-4 h-4" /><span>Deposit</span>
         </button>
-        <button onClick={onOpenWallet} className="flex items-center justify-center space-x-2 bg-[#1E293B] hover:bg-[#2A374E] text-white py-2.5 rounded-xl font-black text-xs uppercase tracking-wide border border-[#2A374E] active:scale-95 transition-all">
-          <ArrowUpRight className="w-4 h-4" />
-          <span>Withdraw</span>
+        <button onClick={() => onOpenWallet('WITHDRAW')} className="flex items-center justify-center space-x-2 bg-[#1E293B] hover:bg-[#2A374E] text-white py-2.5 rounded-xl font-black text-xs uppercase tracking-wide border border-[#2A374E] active:scale-95 transition-all">
+          <ArrowUpRight className="w-4 h-4" /><span>Withdraw</span>
         </button>
       </div>
 

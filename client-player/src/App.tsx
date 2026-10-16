@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import { useEffect, useState, useRef, Component } from 'react';
 import { Crown } from 'lucide-react';
 import { LobbyView } from './components/LobbyView';
 import { LiveGameView } from './components/LivegameView';
@@ -7,7 +7,7 @@ import { WalletDrawer } from './components/WalletDrawer';
 
 const WebApp = (window as any).Telegram?.WebApp;
 
-class ErrorBoundary extends React.Component<any, any> {
+class ErrorBoundary extends Component<any, any> {
   constructor(props: any) { super(props); this.state = { hasError: false, error: null }; }
   static getDerivedStateFromError(error: any) { return { hasError: true, error }; }
   render() {
@@ -35,8 +35,7 @@ const generateBingoGrid = (cardId: number) => {
 export default function App() {
   const [user, setUser] = useState<any>(null);
   const [ws, setWs] = useState<WebSocket | null>(null);
-  const [isConnected, setIsConnected] = useState(false);
-
+  
   const [gameStatus, setGameStatus] = useState<'LOBBY' | 'PLAYING' | 'ENDED'>('LOBBY');
   const [lobbyTime, setLobbyTime] = useState(60);
   const [cardPrice, setCardPrice] = useState(10);
@@ -49,6 +48,7 @@ export default function App() {
   
   const [balance, setBalance] = useState(0);
   const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [walletTab, setWalletTab] = useState<'DEPOSIT' | 'WITHDRAW'>('DEPOSIT');
   const pingIntervalRef = useRef<number | null>(null);
   const cardGridsRef = useRef<Record<number, number[][]>>({});
 
@@ -56,6 +56,7 @@ export default function App() {
     const unlockAudio = () => {
       if ('speechSynthesis' in window) {
         const silentMsg = new SpeechSynthesisUtterance('');
+        silentMsg.volume = 0;
         window.speechSynthesis.speak(silentMsg);
       }
       document.removeEventListener('click', unlockAudio);
@@ -74,7 +75,7 @@ export default function App() {
     if (WebApp) {
       try { WebApp.ready(); WebApp.expand(); if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user; } catch (e) {}
     }
-    const validName = u.username ? u.username : (u.first_name || 'Player');
+    const validName = u.username || u.first_name || 'Player';
     setUser({ ...u, username: validName, display_name: validName });
   }, []);
 
@@ -85,8 +86,8 @@ export default function App() {
           window.speechSynthesis.cancel();
           const msg = new SpeechSynthesisUtterance("BINGO! We have a winner!");
           msg.lang = 'en-US';
-          msg.rate = 1.0;
-          msg.pitch = 1.1;
+          msg.rate = 0.9;
+          msg.volume = 1;
           window.speechSynthesis.speak(msg);
         }
       } catch (e) {}
@@ -101,7 +102,6 @@ export default function App() {
       socket = new WebSocket('wss://hagere-bingo-server.onrender.com');
 
       socket.onopen = () => {
-        setIsConnected(true);
         socket.send(JSON.stringify({ type: 'AUTH', data: { userId: user.id, username: user.display_name, first_name: user.first_name } }));
         pingIntervalRef.current = window.setInterval(() => { if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: 'PING' })); }, 10000);
       };
@@ -137,7 +137,7 @@ export default function App() {
         } catch (err) {}
       };
 
-      socket.onclose = () => { setIsConnected(false); if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (isMounted) setTimeout(connect, 2000); };
+      socket.onclose = () => { if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (isMounted) setTimeout(connect, 2000); };
       setWs(socket);
     };
 
@@ -154,9 +154,14 @@ export default function App() {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'CLAIM_BINGO', data: { cardIds } }));
   };
 
-  const handleDeposit = async (amount: number, methodId: string, transactionId: string, screenshotBase64?: string) => {
+  const openWalletDirectly = (tab: 'DEPOSIT' | 'WITHDRAW') => {
+    setWalletTab(tab);
+    setIsWalletOpen(true);
+  };
+
+  const handleDeposit = async (amount: number, methodId: string, transactionId: string) => {
     if (!user) return;
-    await fetch('https://hagere-bingo-server.onrender.com/api/wallet/deposit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, username: user.display_name, amount, paymentMethod: methodId, transactionRef: transactionId, screenshot: screenshotBase64 }) });
+    await fetch('https://hagere-bingo-server.onrender.com/api/wallet/deposit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ userId: user.id, username: user.display_name, amount, paymentMethod: methodId, transactionRef: transactionId }) });
     alert("Deposit request sent to admin!");
   };
 
@@ -169,17 +174,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="bg-[#0A0D14] min-h-screen text-white font-sans pb-20 relative">
-        {/* FIX: Wraps the props in `as any` to bypass TypeScript strict checking */}
-        <TopHeader 
-          {...({ 
-            isConnected, 
-            balance, 
-            user: { ...user, username: user?.display_name || 'Player' }, 
-            onOpenWallet: () => setIsWalletOpen(true),
-            onDeposit: () => setIsWalletOpen(true),
-            onAddFunds: () => setIsWalletOpen(true)
-          } as any)} 
-        />
+        <TopHeader balance={balance} user={user || {}} onDeposit={() => openWalletDirectly('DEPOSIT')} />
         
         {gameStatus === 'ENDED' && winnerInfo && (
           <div className="absolute inset-0 z-50 bg-black/95 flex flex-col items-center justify-center p-6 text-center animate-in fade-in">
@@ -199,21 +194,14 @@ export default function App() {
 
         {gameStatus === 'LOBBY' ? (
           <LobbyView 
-            currentUserId={user?.id || 0}
-            timeRemaining={lobbyTime || 0}
-            roomStatus={gameStatus as any}
-            totalPool={totalPot || 0}
-            stakeAmount={cardPrice || 10}
-            selectedCardIds={selectedCards || []}
+            currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} totalPool={totalPot || 0}
+            stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []}
             lockedCards={(takenCards || []).map(id => ({ cardId: id, userId: 0, username: 'Taken' }))}
-            walletBalance={balance || 0}
-            onOpenWallet={() => setIsWalletOpen(true)}
-            onToggleCard={handleSelectCard}
+            walletBalance={balance || 0} onOpenWallet={openWalletDirectly} onToggleCard={handleSelectCard}
           />
         ) : (
           <LiveGameView 
-            drawnNumbers={drawnNumbers || []}
-            lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
+            drawnNumbers={drawnNumbers || []} lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
             myCards={(selectedCards || []).map(id => {
               if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id);
               return { cardId: id, grid: cardGridsRef.current[id] };
@@ -222,7 +210,10 @@ export default function App() {
           />
         )}
 
-        <WalletDrawer isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} onDeposit={handleDeposit} onWithdraw={handleWithdraw} />
+        <WalletDrawer 
+           isOpen={isWalletOpen} onClose={() => setIsWalletOpen(false)} balance={balance} 
+           onDeposit={handleDeposit} onWithdraw={handleWithdraw} initialTab={walletTab} 
+        />
       </div>
     </ErrorBoundary>
   );

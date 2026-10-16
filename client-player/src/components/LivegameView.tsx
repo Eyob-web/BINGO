@@ -1,12 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crown, Check, Volume2, VolumeX } from 'lucide-react';
-import { numberToAmharicPhonetic } from '../utils/amharicNumbers';
 
 interface LiveGameViewProps {
-  drawnNumbers: number[];
-  lastBall: number | null;
-  myCards: { cardId: number; grid: number[][] }[];
-  onBingoWin: (winningCards: number[]) => void;
+  drawnNumbers: number[]; lastBall: number | null; myCards: { cardId: number; grid: number[][] }[]; onBingoWin: (winningCards: number[]) => void;
 }
 
 const checkBingo = (grid: number[][], drawn: Set<number>) => {
@@ -55,36 +51,20 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     }
   }, [drawnNumbers, myCards, onBingoWin]);
 
-  // FIX #3: Safest possible Audio implementation for Telegram WebViews
+  // FIX #4: Completely untangled audio. Instantly speaks the Letter & Number on all mobile browsers.
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
     announcedBallsRef.current.add(lastBall);
 
-    const letter = getBallLetter(lastBall);
-    const phoneticNumber = numberToAmharicPhonetic(lastBall);
-
-    try {
-      const audioFile = new Audio(`/audio/${lastBall}.mp3`);
-      
-      // We play the native MP3 unconditionally
-      audioFile.play().catch(() => {
-        // Only if the native MP3 fails/is missing do we fallback to Voice Synthesis
-        if ('speechSynthesis' in window) {
-           const fallbackMsg = new SpeechSynthesisUtterance(`${letter} ${phoneticNumber}`);
-           fallbackMsg.lang = 'en-US';
-           window.speechSynthesis.speak(fallbackMsg);
-        }
-      });
-
-      // If TTS exists, play the English letter instantly alongside the MP3
-      if ('speechSynthesis' in window) {
-         window.speechSynthesis.cancel();
-         const msg = new SpeechSynthesisUtterance(letter);
-         msg.lang = 'en-US';
-         window.speechSynthesis.speak(msg);
-      }
-    } catch (err) {}
+    if ('speechSynthesis' in window) {
+       window.speechSynthesis.cancel();
+       const msg = new SpeechSynthesisUtterance(`${getBallLetter(lastBall)} ${lastBall}`);
+       msg.lang = 'en-US';
+       msg.rate = 1.0;
+       msg.pitch = 1.0;
+       window.speechSynthesis.speak(msg);
+    }
   }, [lastBall, isAudioMuted]);
 
   const columns = [{ label: 'B', color: 'text-blue-400' }, { label: 'I', color: 'text-purple-400' }, { label: 'N', color: 'text-pink-400' }, { label: 'G', color: 'text-[#10B981]' }, { label: 'O', color: 'text-[#F59E0B]' }];
@@ -99,7 +79,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
           <span className="text-[10px] uppercase font-bold text-[#10B981]">LIVE DRAW</span>
         </div>
         
-        {/* FIX #6: Removed Amharic Name Text, kept only the Ball graphic */}
+        {/* FIX #6: Amharic Name text completely removed */}
         <div className="flex items-center space-x-2">
           <div className="w-12 h-12 rounded-full bg-gradient-to-b from-[#FCD34D] to-[#F59E0B] p-0.5 shadow-md shadow-[#F59E0B]/30 flex items-center justify-center text-black font-black text-xl border-2 border-white">
             {getBallLetter(lastBall)}{lastBall || '--'}
