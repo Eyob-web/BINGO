@@ -1,38 +1,58 @@
 import { useState, useEffect } from 'react';
-import { X, Upload } from 'lucide-react';
+import { X } from 'lucide-react';
 
 export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTab = 'DEPOSIT', paymentMethods = [] }: any) => {
-  const [tab, setTab] = useState<'DEPOSIT' | 'WITHDRAW'>(initialTab);
+  // Safe initialization with fallbacks
+  const [tab, setTab] = useState<'DEPOSIT' | 'WITHDRAW'>(initialTab === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT');
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('');
   
-  // Deposit State
   const [txRef, setTxRef] = useState('');
   const [screenshot, setScreenshot] = useState<string | undefined>(undefined);
 
-  // Split Withdraw State
   const [withdrawAccountName, setWithdrawAccountName] = useState('');
   const [withdrawAccountNumber, setWithdrawAccountNumber] = useState('');
 
-  // 🚨 THE FIX: Safe Data Extraction 🚨
-  // Automatically extract the array whether it was passed correctly or as a raw API object
-  const safePaymentMethods = Array.isArray(paymentMethods) 
-    ? paymentMethods 
-    : (paymentMethods?.accounts || []);
+  // 🚨 BULLETPROOF DATA EXTRACTION 🚨
+  let safePaymentMethods: any[] = [];
+  try {
+    if (Array.isArray(paymentMethods)) {
+      safePaymentMethods = paymentMethods;
+    } else if (paymentMethods && typeof paymentMethods === 'object' && Array.isArray(paymentMethods.accounts)) {
+      safePaymentMethods = paymentMethods.accounts;
+    }
+  } catch (e) {
+    safePaymentMethods = [];
+  }
 
-  const availableMethods = safePaymentMethods.filter((m: any) => m && m.type === tab);
+  // Filter only valid objects to prevent null reference crashes
+  const availableMethods = safePaymentMethods.filter((m: any) => m && typeof m === 'object' && m.type === tab);
 
   useEffect(() => { 
     if (isOpen) { 
-      setTab(initialTab); 
+      setTab(initialTab === 'WITHDRAW' ? 'WITHDRAW' : 'DEPOSIT'); 
       setAmount(''); 
       setTxRef(''); 
       setScreenshot(undefined); 
       setWithdrawAccountName('');
       setWithdrawAccountNumber('');
-      if (availableMethods.length > 0) setMethod(availableMethods[0].provider);
+      if (availableMethods.length > 0 && availableMethods[0].provider) {
+        setMethod(String(availableMethods[0].provider));
+      } else {
+        setMethod('None');
+      }
     } 
-  }, [isOpen, initialTab, paymentMethods]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, initialTab]); // Removed paymentMethods from dependency to prevent infinite loops
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => setScreenshot(reader.result as string);
+      reader.readAsDataURL(file);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -56,8 +76,11 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
             <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Payment Method</label>
             <select value={method} onChange={e=>setMethod(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white mb-4">
                {availableMethods.length > 0 ? (
-                 availableMethods.map((m: any) => (
-                   <option key={m.id || m.provider} value={m.provider}>{m.provider} - {m.accountName}</option>
+                 availableMethods.map((m: any, idx: number) => (
+                   // Forced String coercion prevents React from crashing if the DB returns an object
+                   <option key={m.id || idx} value={String(m.provider || '')}>
+                     {String(m.provider || 'Unknown')} - {String(m.accountName || 'Unknown')}
+                   </option>
                  ))
                ) : (
                  <option value="None">No methods available</option>
@@ -70,9 +93,10 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
                 <input type="text" value={txRef} onChange={e=>setTxRef(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white font-mono text-sm mb-4" placeholder="e.g. 7FT39K..." />
 
                 <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Upload Proof (Screenshot)</label>
-                <div className="relative w-full bg-[#0A0D14] border border-dashed border-[#1E293B] rounded-xl p-6 flex flex-col items-center justify-center mb-6 overflow-hidden">
-                  <Upload className="w-6 h-6 text-gray-500 mb-2" />
-                  <span className="text-xs font-bold text-gray-500">{screenshot ? "Image Selected - Ready to Submit" : "Tap here to upload receipt"}</span>
+                <div className="relative w-full bg-[#0A0D14] border border-dashed border-[#1E293B] rounded-xl p-6 flex flex-col items-center justify-center mb-6 overflow-hidden hover:bg-[#1E293B] transition-colors">
+                  {/* Replaced external icon with native SVG to prevent missing export crashes */}
+                  <svg className="w-8 h-8 text-gray-500 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
+                  <span className="text-xs font-bold text-gray-400">{screenshot ? "Image Attached ✅" : "Tap here to upload receipt"}</span>
                   <input type="file" accept="image/*" onChange={handleFileChange} className="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
                 </div>
               </>
