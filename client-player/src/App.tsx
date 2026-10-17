@@ -139,7 +139,7 @@ export default function App() {
           } else if (type === 'CARD_SELECTION_UPDATED') {
             setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); 
             setPrizePool(data.prizePool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
-          } else if (type === 'TIMER_TICK') {
+          } else if (type === 'LOBBY_TICK') {
             setLobbyTime(data.remainingTime || 0); setGameStatus(data.status || 'LOBBY');
           } else if (type === 'GAME_STARTED') {
             setGameStatus('PLAYING'); setPrizePool(data.prizePool || 0); setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);

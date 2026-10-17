@@ -48,7 +48,7 @@ export const ProfileModal = ({ isOpen, onClose, userId, username = 'Player' }: P
 
   if (!isOpen) return null;
 
-  const botUsername = 'GojjoBingoBot'; 
+  const botUsername = 'Gojo_Bingo_bot'; 
   const inviteLink = `https://t.me/${botUsername}?start=ref_${userId}`;
   
   const progressPercent = profile && profile.wagering.target > 0
