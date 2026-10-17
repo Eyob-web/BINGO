@@ -57,6 +57,9 @@ const DEFAULT_DATA: StoredData = {
 
 let memoryStore: StoredData = { ...DEFAULT_DATA };
 
+// 🚨 THE SAFETY LOCK: Prevents overwriting the DB on startup
+let isDbReady = false; 
+
 const StoreSchema = new mongoose.Schema({
   documentId: { type: String, default: 'main_db' },
   data: { type: Object, default: DEFAULT_DATA }
@@ -83,6 +86,8 @@ export const initDatabase = async () => {
       if (!memoryStore.settings.referralBonusAmount) memoryStore.settings.referralBonusAmount = 20;
       if (!memoryStore.settings.wageringMultiplier) memoryStore.settings.wageringMultiplier = 3;
 
+      // 🔓 UNLOCK WRITES: Data is safely loaded from the cloud
+      isDbReady = true; 
       writeDb(memoryStore);
     } catch (err) {
       console.error("🔴 MongoDB connection error:", err);
@@ -95,11 +100,18 @@ export const initDatabase = async () => {
         if (raw) memoryStore = { ...DEFAULT_DATA, ...JSON.parse(raw) };
       }
     } catch (e) {}
+    
+    // 🔓 UNLOCK WRITES: Local fallback is loaded
+    isDbReady = true; 
   }
 };
 
 function writeDb(newData: StoredData): void {
   memoryStore = newData;
+  
+  // 🛑 THE LIFESAVER: Block all saves until the database has finished booting
+  if (!isDbReady) return; 
+
   if (process.env.MONGO_URI) {
     StoreModel.updateOne({ documentId: 'main_db' }, { data: memoryStore }).catch(e => console.error("Mongo Save Error:", e));
   } else {
