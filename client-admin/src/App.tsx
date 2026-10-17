@@ -46,7 +46,7 @@ export default function AdminApp() {
   const loadConfigOnce = async () => {
     try {
       const d = await fetch(`${API_BASE}/api/admin/config`).then(r => r.json());
-      setLobbyDuration(d.lobbyDuration || 60); setStakePerCard(d.cardPrice || 10); setMinCards(d.minCardsToStart || 2);
+      setLobbyDuration(d.lobbyDuration || 60); setStakePerCard(d.cardPrice || 10); setMinCards(d.minPlayersToStart || 2);
       setSystemPercentage(d.systemPercentage || 10); setBallCalloutSpeed((d.ballCalloutSpeed || 3000) / 1000);
       setReferralBonus(d.referralBonusAmount || 20); setWageringMultiplier(d.wageringMultiplier || 3);
     } catch (e) {}
@@ -79,7 +79,7 @@ export default function AdminApp() {
       body: JSON.stringify({ 
         lobbyDuration: Number(lobbyDuration), 
         cardPrice: Number(stakePerCard), 
-        minCardsToStart: Number(minCards), 
+        minPlayersToStart: Number(minCards), 
         systemPercentage: Number(systemPercentage), 
         ballCalloutSpeed: Number(ballCalloutSpeed) * 1000,
         referralBonusAmount: Number(referralBonus),
@@ -256,7 +256,7 @@ export default function AdminApp() {
                       <div><label className="text-xs text-gray-400 mb-1 block">House Edge (%)</label><input type="number" value={systemPercentage} onChange={e=>setSystemPercentage(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                       <div><label className="text-xs text-gray-400 mb-1 block">Lobby Timer (s)</label><input type="number" value={lobbyDuration} onChange={e=>setLobbyDuration(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                       <div><label className="text-xs text-gray-400 mb-1 block">Ball Speed (s)</label><input type="number" step="0.5" value={ballCalloutSpeed} onChange={e=>setBallCalloutSpeed(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
-                      <div className="col-span-2"><label className="text-xs text-gray-400 mb-1 block">Min Cards To Start</label><input type="number" value={minCards} onChange={e=>setMinCards(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
+                      <div className="col-span-2"><label className="text-xs text-gray-400 mb-1 block">Min Players To Start</label><input type="number" value={minCards} onChange={e=>setMinCards(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                     </div>
                   </div>
                 </div>

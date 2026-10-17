@@ -181,11 +181,23 @@ export class BingoRoom {
       });
 
       if (this.remainingTime <= 0) {
-        if (this.cardOwners.size >= this.minCardsToStart) {
+        // --- NEW LOGIC: Count Unique Humans, Not Cards ---
+        const uniqueHumanIds = new Set(this.cardOwners.values());
+        
+        // Use minCardsToStart (which we repurposed in the admin UI to mean Players)
+        if (uniqueHumanIds.size >= this.minCardsToStart) {
           this.startGame();
         } else {
-          // Not enough cards sold, restart lobby timer
+          // Not enough unique players, reset the clock
           this.remainingTime = this.lobbyDuration;
+          
+          // Optional: Send a specific alert to waiting players
+          this.broadcast({
+             type: 'WAITING_FOR_PLAYERS',
+             data: { 
+               message: `Waiting for ${this.minCardsToStart - uniqueHumanIds.size} more player(s) to join.` 
+             }
+          });
         }
       }
     }, 1000);

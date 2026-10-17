@@ -62,8 +62,9 @@ export const ProfileModal = ({ isOpen, onClose, userId, username = 'Player' }: P
   };
 
   const handleShare = () => {
-    const text = encodeURIComponent(`Play Gojjo Bingo with me! Join using my link to get starter bonus cash:`);
-    window.open(`https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${text}`, '_blank');
+    const promoText = `🎰 I'm playing Gojo Bingo! 🇪🇹\n\nWin REAL cash playing live multiplayer bingo right here on Telegram. 💸\n\n🎁 Click my link below to get an instant FREE STARTER BONUS and play with me now! 👇`;
+    
+    window.open(`https://t.me/share/url?url=${encodeURIComponent(inviteLink)}&text=${encodeURIComponent(promoText)}`, '_blank');
   };
 
   return (
