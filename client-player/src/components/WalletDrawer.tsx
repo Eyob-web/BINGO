@@ -5,15 +5,26 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
   const [tab, setTab] = useState<'DEPOSIT' | 'WITHDRAW'>(initialTab);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('');
+  
+  // Deposit State
   const [txRef, setTxRef] = useState('');
   const [screenshot, setScreenshot] = useState<string | undefined>(undefined);
+
+  // Split Withdraw State
+  const [withdrawAccountName, setWithdrawAccountName] = useState('');
+  const [withdrawAccountNumber, setWithdrawAccountNumber] = useState('');
 
   // Filters accounts by type so Deposit only shows deposit accounts
   const availableMethods = paymentMethods.filter((m: any) => m.type === tab);
 
   useEffect(() => { 
     if (isOpen) { 
-      setTab(initialTab); setAmount(''); setTxRef(''); setScreenshot(undefined); 
+      setTab(initialTab); 
+      setAmount(''); 
+      setTxRef(''); 
+      setScreenshot(undefined); 
+      setWithdrawAccountName('');
+      setWithdrawAccountNumber('');
       if (availableMethods.length > 0) setMethod(availableMethods[0].provider);
     } 
   }, [isOpen, initialTab, paymentMethods]);
@@ -30,7 +41,8 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-in fade-in">
+    // Changed "fixed" to "absolute" to keep the drawer strictly inside the mobile-sized PC wrapper
+    <div className="absolute inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-in fade-in">
       <div className="bg-[#121824] rounded-t-3xl border-t border-[#1E293B] p-6 animate-in slide-in-from-bottom-10 max-h-[90vh] overflow-y-auto">
          <div className="flex justify-between items-center mb-6">
             <h2 className="text-xl font-black text-white">Cashier</h2>
@@ -71,8 +83,11 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
               </>
             ) : (
               <>
-                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Your Account Details</label>
-                <input type="text" value={txRef} onChange={e=>setTxRef(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white font-mono text-sm mb-6" placeholder="e.g. 0911... / Full Name" />
+                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Account Holder Name</label>
+                <input type="text" value={withdrawAccountName} onChange={e=>setWithdrawAccountName(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white text-sm mb-4" placeholder="e.g. Abebe Kebede" />
+
+                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Account / Phone Number</label>
+                <input type="text" value={withdrawAccountNumber} onChange={e=>setWithdrawAccountNumber(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white font-mono text-sm mb-6" placeholder="e.g. 1000123456789 or 0911..." />
               </>
             )}
 
@@ -81,12 +96,18 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
                  if (!txRef) return alert("Transaction Ref is required!");
                  onDeposit(Number(amount), method, txRef, screenshot);
                } else {
-                 if (!txRef) return alert("Account details are required!");
-                 onWithdraw(Number(amount), method, txRef);
+                 if (!withdrawAccountName || !withdrawAccountNumber) return alert("Both Account Name and Number are required!");
+                 // Combine details neatly for the admin cashier tab
+                 const formattedDetails = `${withdrawAccountName} - ${withdrawAccountNumber}`;
+                 onWithdraw(Number(amount), method, formattedDetails);
                }
+               
+               // Clear everything after submission
                setAmount('');
                setTxRef('');
                setScreenshot(undefined);
+               setWithdrawAccountName('');
+               setWithdrawAccountNumber('');
                onClose();
             }} className={`w-full py-4 rounded-xl font-black uppercase tracking-wider ${tab === 'DEPOSIT' ? 'bg-emerald-500 text-black' : 'bg-[#1E293B] text-white border border-[#2A374E]'}`}>
                Submit {tab} Request
