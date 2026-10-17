@@ -14,8 +14,13 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
   const [withdrawAccountName, setWithdrawAccountName] = useState('');
   const [withdrawAccountNumber, setWithdrawAccountNumber] = useState('');
 
-  // Filters accounts by type so Deposit only shows deposit accounts
-  const availableMethods = paymentMethods.filter((m: any) => m.type === tab);
+  // 🚨 THE FIX: Safe Data Extraction 🚨
+  // Automatically extract the array whether it was passed correctly or as a raw API object
+  const safePaymentMethods = Array.isArray(paymentMethods) 
+    ? paymentMethods 
+    : (paymentMethods?.accounts || []);
+
+  const availableMethods = safePaymentMethods.filter((m: any) => m && m.type === tab);
 
   useEffect(() => { 
     if (isOpen) { 
@@ -29,19 +34,9 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
     } 
   }, [isOpen, initialTab, paymentMethods]);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => setScreenshot(reader.result as string);
-      reader.readAsDataURL(file);
-    }
-  };
-
   if (!isOpen) return null;
 
   return (
-    // Changed "fixed" to "absolute" to keep the drawer strictly inside the mobile-sized PC wrapper
     <div className="absolute inset-0 z-50 flex flex-col justify-end bg-black/80 backdrop-blur-sm animate-in fade-in">
       <div className="bg-[#121824] rounded-t-3xl border-t border-[#1E293B] p-6 animate-in slide-in-from-bottom-10 max-h-[90vh] overflow-y-auto">
          <div className="flex justify-between items-center mb-6">
@@ -62,7 +57,7 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
             <select value={method} onChange={e=>setMethod(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white mb-4">
                {availableMethods.length > 0 ? (
                  availableMethods.map((m: any) => (
-                   <option key={m.id} value={m.provider}>{m.provider} - {m.accountName}</option>
+                   <option key={m.id || m.provider} value={m.provider}>{m.provider} - {m.accountName}</option>
                  ))
                ) : (
                  <option value="None">No methods available</option>
@@ -97,12 +92,10 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
                  onDeposit(Number(amount), method, txRef, screenshot);
                } else {
                  if (!withdrawAccountName || !withdrawAccountNumber) return alert("Both Account Name and Number are required!");
-                 // Combine details neatly for the admin cashier tab
                  const formattedDetails = `${withdrawAccountName} - ${withdrawAccountNumber}`;
                  onWithdraw(Number(amount), method, formattedDetails);
                }
                
-               // Clear everything after submission
                setAmount('');
                setTxRef('');
                setScreenshot(undefined);
