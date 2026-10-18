@@ -43,7 +43,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaini
         <div className="p-3 rounded-2xl bg-[#121824] border border-[#1E293B] flex items-center space-x-3">
           <div className="w-9 h-9 rounded-xl bg-[#10B981]/10 border border-[#10B981]/30 flex items-center justify-center text-[#10B981]"><Coins className="w-4 h-4" /></div>
           <div>
-            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">Total Pot</span>
+            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">Total Stake</span>
             <span className="text-base font-black font-mono text-emerald-400">{totalPool.toFixed(2)} <span className="text-[10px] text-gray-400">ETB</span></span>
           </div>
         </div>
