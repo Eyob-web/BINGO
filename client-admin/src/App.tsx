@@ -266,39 +266,78 @@ export default function AdminApp() {
               </form>
             </div>
 
-            {/* PAYMENT METHODS */}
+{/* PAYMENT METHODS */}
             <div className="bg-[#111726] p-5 rounded-xl border border-[#1E293B]">
-              <h2 className="text-sm font-black text-blue-400 uppercase tracking-widest mb-4">{editingAccId ? 'Edit' : 'Add'} Payment Gateway</h2>
-              <form onSubmit={handleSaveAccount} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end text-xs mb-8 p-4 bg-[#0E131F] rounded-xl border border-[#1E293B]">
-                <div><label className="text-gray-400 font-bold mb-1 block">Direction</label><select value={accForm.type} onChange={e=>setAccForm({...accForm, type: e.target.value})} className="w-full bg-[#111726] border border-[#222E44] rounded-lg p-2.5 text-white"><option value="DEPOSIT">Deposit</option><option value="WITHDRAW">Withdraw</option></select></div>
-                <div><label className="text-gray-400 font-bold mb-1 block">Provider (e.g. Telebirr)</label><input value={accForm.provider} onChange={e=>setAccForm({...accForm, provider: e.target.value})} className="w-full bg-[#111726] border border-[#222E44] rounded-lg p-2.5" required /></div>
-                <div><label className="text-gray-400 font-bold mb-1 block">Account Number</label><input value={accForm.accountNumber} onChange={e=>setAccForm({...accForm, accountNumber: e.target.value})} className="w-full bg-[#111726] border border-[#222E44] rounded-lg p-2.5 font-mono" required /></div>
-                <div><label className="text-gray-400 font-bold mb-1 block">Holder Name</label><input value={accForm.accountName} onChange={e=>setAccForm({...accForm, accountName: e.target.value})} className="w-full bg-[#111726] border border-[#222E44] rounded-lg p-2.5" required /></div>
-                <div className="flex space-x-2">
-                  <button type="submit" className="py-2.5 px-4 bg-blue-500 hover:bg-blue-400 text-white font-bold rounded-lg flex-1 transition-transform active:scale-95">{editingAccId ? 'Update' : 'Add Method'}</button>
-                  {editingAccId && <button type="button" onClick={() => {setEditingAccId(null); setAccForm({type:'DEPOSIT',provider:'',accountNumber:'',accountName:'',instructions:''})}} className="p-2.5 bg-gray-600 rounded-lg"><X className="w-4 h-4"/></button>}
-                </div>
-              </form>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {paymentAccounts.map(acc => (
-                  <div key={acc.id} className="p-4 bg-[#0E131F] border border-[#1E293B] rounded-xl flex justify-between items-center text-sm shadow-md">
-                    <div>
-                      <span className={`px-2 py-1 text-[10px] uppercase tracking-wider rounded font-black ${acc.type === 'DEPOSIT' ? 'text-emerald-400 bg-emerald-400/10' : 'text-amber-400 bg-amber-400/10'}`}>{acc.type}</span>
-                      <p className="font-bold text-white mt-3">{acc.provider} <span className="text-gray-500 mx-1">•</span> <span className="font-mono text-blue-400">{acc.accountNumber}</span></p>
-                      <p className="text-gray-400 text-xs mt-1">{acc.accountName}</p>
-                    </div>
-                    <div className="flex flex-col space-y-2">
-                      <button onClick={() => handleEdit(acc)} className="p-2 bg-[#111726] hover:bg-blue-500/20 text-gray-400 hover:text-blue-400 border border-[#1E293B] rounded-lg transition-colors"><Edit2 className="w-4 h-4" /></button>
-                      <button onClick={() => handleDelete(acc.id)} className="p-2 bg-[#111726] hover:bg-red-500/20 text-gray-400 hover:text-red-400 border border-[#1E293B] rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button>
-                    </div>
-                  </div>
-                ))}
+            <h2 className="text-sm font-black text-blue-400 uppercase tracking-widest mb-4">{editingAccId ? 'Edit' : 'Add'} Payment Gateway</h2>
+            <form onSubmit={handleSaveAccount} className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end text-xs mb-8 p-4 bg-[#0E131F] rounded-xl border border-[#1E293B]">
+              <div>
+                <label className="text-gray-400 font-bold mb-1 block">Direction</label>
+                <select value={accForm.type} onChange={e=>setAccForm({...accForm, type: e.target.value})} className="w-full bg-[#111726] border border-[#222E44] rounded-lg p-2.5 text-white">
+                  <option value="DEPOSIT">Deposit</option>
+                  <option value="WITHDRAW">Withdraw</option>
+                </select>
               </div>
+              <div>
+                <label className="text-gray-400 font-bold mb-1 block">Provider (e.g. Telebirr)</label>
+                <input value={accForm.provider} onChange={e=>setAccForm({...accForm, provider: e.target.value})} className="w-full bg-[#111726] border border-[#222E44] rounded-lg p-2.5 text-white" required />
+              </div>
+              
+              {/* 🚨 THE FIX: Conditionally render the account fields 🚨 */}
+              {accForm.type === 'DEPOSIT' ? (
+                <>
+                  <div>
+                    <label className="text-gray-400 font-bold mb-1 block">Account Number</label>
+                    <input value={accForm.accountNumber} onChange={e=>setAccForm({...accForm, accountNumber: e.target.value})} className="w-full bg-[#111726] border border-[#222E44] rounded-lg p-2.5 font-mono text-white" required />
+                  </div>
+                  <div>
+                    <label className="text-gray-400 font-bold mb-1 block">Holder Name</label>
+                    <input value={accForm.accountName} onChange={e=>setAccForm({...accForm, accountName: e.target.value})} className="w-full bg-[#111726] border border-[#222E44] rounded-lg p-2.5 text-white" required />
+                  </div>
+                </>
+              ) : (
+                <div className="md:col-span-2 flex items-center h-full pb-3">
+                  <span className="text-gray-500 text-[10px] uppercase font-bold tracking-wider">
+                    ✅ No admin details needed for withdrawals
+                  </span>
+                </div>
+              )}
+
+              <div className="flex space-x-2">
+                <button type="submit" className="py-2.5 px-4 bg-blue-500 hover:bg-blue-400 text-white font-bold rounded-lg flex-1 transition-transform active:scale-95">{editingAccId ? 'Update' : 'Add Method'}</button>
+                {editingAccId && <button type="button" onClick={() => {setEditingAccId(null); setAccForm({type:'DEPOSIT',provider:'',accountNumber:'',accountName:'',instructions:''})}} className="p-2.5 bg-gray-600 rounded-lg text-white"><X className="w-4 h-4"/></button>}
+              </div>
+            </form>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {paymentAccounts.map(acc => (
+                <div key={acc.id} className="p-4 bg-[#0E131F] border border-[#1E293B] rounded-xl flex justify-between items-center text-sm shadow-md">
+                  <div>
+                    <span className={`px-2 py-1 text-[10px] uppercase tracking-wider rounded font-black ${acc.type === 'DEPOSIT' ? 'text-emerald-400 bg-emerald-400/10' : 'text-amber-400 bg-amber-400/10'}`}>{acc.type}</span>
+                    <p className="font-bold text-white mt-3">
+                      {acc.provider} 
+                      {/* Only show the account number dot and text if it's a deposit */}
+                      {acc.type === 'DEPOSIT' && (
+                        <>
+                          <span className="text-gray-500 mx-1">•</span> 
+                          <span className="font-mono text-blue-400">{acc.accountNumber}</span>
+                        </>
+                      )}
+                    </p>
+                    {/* Show the holder name for deposits, or a helper text for withdrawals */}
+                    {acc.type === 'DEPOSIT' ? (
+                      <p className="text-gray-400 text-xs mt-1">{acc.accountName}</p>
+                    ) : (
+                      <p className="text-gray-600 text-[10px] mt-1 italic">Players provide their own details</p>
+                    )}
+                  </div>
+                  <div className="flex flex-col space-y-2">
+                    <button onClick={() => handleEdit(acc)} className="p-2 bg-[#111726] hover:bg-blue-500/20 text-gray-400 hover:text-blue-400 border border-[#1E293B] rounded-lg transition-colors"><Edit2 className="w-4 h-4" /></button>
+                    <button onClick={() => handleDelete(acc.id)} className="p-2 bg-[#111726] hover:bg-red-500/20 text-gray-400 hover:text-red-400 border border-[#1E293B] rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
-        )}
-
         {activeTab === 'HISTORY' && (
            <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
              <h2 className="text-sm font-black text-gray-300 uppercase tracking-widest mb-4">Immutable Ledger</h2>
