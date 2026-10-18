@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Clock, Coins, Layers, Search, AlertCircle, ArrowUpRight, ArrowDownLeft } from 'lucide-react';
+import { Clock, Layers, Search, AlertCircle, ArrowUpRight, ArrowDownLeft, Trophy } from 'lucide-react';
 
 export interface LockedCardInfo { cardId: number; userId: number; username: string; }
 
@@ -22,7 +22,6 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaini
   return (
     <div className="flex flex-col h-full space-y-3 pb-6 px-3">
       
-      {/* FIX #3: Direct Tabs mapping */}
       <div className="grid grid-cols-2 gap-3 mt-4">
         <button onClick={() => onOpenWallet('DEPOSIT')} className="flex items-center justify-center space-x-2 bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 rounded-xl font-black text-xs uppercase tracking-wide shadow-lg shadow-emerald-500/20 active:scale-95 transition-all">
           <ArrowDownLeft className="w-4 h-4" /><span>Deposit</span>
@@ -41,9 +40,9 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaini
           </div>
         </div>
         <div className="p-3 rounded-2xl bg-[#121824] border border-[#1E293B] flex items-center space-x-3">
-          <div className="w-9 h-9 rounded-xl bg-[#10B981]/10 border border-[#10B981]/30 flex items-center justify-center text-[#10B981]"><Coins className="w-4 h-4" /></div>
+          <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500"><Trophy className="w-4 h-4" /></div>
           <div>
-            <span className="text-[10px] text-gray-400 font-bold uppercase tracking-wider block">Total Stake</span>
+            <span className="text-[10px] text-amber-500 font-bold uppercase tracking-wider block">Possible Win (Net)</span>
             <span className="text-base font-black font-mono text-emerald-400">{totalPool.toFixed(2)} <span className="text-[10px] text-gray-400">ETB</span></span>
           </div>
         </div>
@@ -68,8 +67,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaini
             <span className="text-xs font-black tracking-wide text-white uppercase">Choose Cards (1-600)</span>
           </div>
           <div className="text-xs font-bold text-gray-400">
-            Selected: <span className="text-amber-400 font-mono font-black">{selectedCardIds.length}</span>
-            <span className="text-[10px] text-gray-500 ml-1">({selectedCardIds.length * stakeAmount} ETB)</span>
+            My Stake: <span className="text-amber-400 font-mono font-black">{selectedCardIds.length * stakeAmount}</span>
+            <span className="text-[10px] text-gray-500 ml-1">ETB</span>
           </div>
         </div>
         <div className="relative">
@@ -84,15 +83,17 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaini
             const isSelectedByMe = selectedCardIds.includes(cardId);
             const lock = lockedMap.get(cardId);
             const isLockedByOther = lock && String(lock.userId) !== String(currentUserId);
+            
+            const isDisabled = isLockedByOther || (!isSelectedByMe && isBalanceZero);
 
             let cardClasses = 'relative h-12 rounded-xl flex flex-col items-center justify-center font-mono text-xs font-black transition-all active:scale-95 border ';
             if (isSelectedByMe) cardClasses += 'bg-amber-500 border-amber-400 text-black shadow-lg shadow-amber-500/30 scale-[1.02]';
             else if (isLockedByOther) cardClasses += 'bg-[#181F2C] border-[#2A374E] text-gray-500 cursor-not-allowed opacity-60';
-            else if (isBalanceZero) cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-400 hover:border-amber-500/50 hover:bg-[#1A2332]';
+            else if (isBalanceZero) cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-400 cursor-not-allowed opacity-60';
             else cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-200 hover:border-amber-500 hover:bg-[#1A2332]';
 
             return (
-              <button key={cardId} disabled={Boolean(isLockedByOther)} onClick={() => onToggleCard(cardId)} className={cardClasses}>
+              <button key={cardId} disabled={Boolean(isDisabled)} onClick={() => onToggleCard(cardId)} className={cardClasses}>
                 <span>#{cardId}</span>
                 {isSelectedByMe && <span className="text-[8px] font-sans font-bold uppercase tracking-wider text-black">MINE</span>}
                 {isLockedByOther && <span className="text-[7px] font-sans font-bold uppercase tracking-tight text-red-400 truncate max-w-[90%]">@{lock?.username || 'TAKEN'}</span>}

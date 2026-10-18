@@ -3,7 +3,11 @@ import { Crown, Check, Volume2, VolumeX } from 'lucide-react';
 import { numberToAmharicPhonetic } from '../utils/amharicNumbers';
 
 interface LiveGameViewProps {
-  drawnNumbers: number[]; lastBall: number | null; myCards: { cardId: number; grid: number[][] }[]; onBingoWin: (winningCards: number[]) => void;
+  drawnNumbers: number[]; 
+  lastBall: number | null; 
+  myCards: { cardId: number; grid: number[][] }[]; 
+  onBingoWin: (winningCards: number[]) => void;
+  totalPool?: number; // Added optional pool prop so you can pass it from the parent!
 }
 
 const checkBingo = (grid: number[][], drawn: Set<number>) => {
@@ -25,8 +29,9 @@ const checkBingo = (grid: number[][], drawn: Set<number>) => {
   return d1 || d2;
 }
 
-export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBall, myCards, onBingoWin }) => {
-  const [isAudioMuted, setIsAudioMuted] = useState(false);
+export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBall, myCards, onBingoWin, totalPool }) => {
+  // 🚨 FIX 1: Start muted to prevent autoplay policy crashes until user interacts
+  const [isAudioMuted, setIsAudioMuted] = useState(true); 
   const announcedBallsRef = useRef<Set<number>>(new Set());
   const winClaimedRef = useRef(false);
   const drawnSet = new Set(drawnNumbers);
@@ -52,7 +57,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     }
   }, [drawnNumbers, myCards, onBingoWin]);
 
-  // AUDIO FIX: Forcefully un-stacks audio by pausing the old sound and canceling TTS before playing the new one
+  // 🚨 FIX 2: Safely catch Audio Promise Rejections so React never freezes
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
@@ -62,26 +67,28 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     const phoneticNumber = numberToAmharicPhonetic(lastBall);
 
     try {
-      if ('speechSynthesis' in window) {
-         window.speechSynthesis.cancel(); // Stops previous TTS immediately
-      }
+      if ('speechSynthesis' in window) window.speechSynthesis.cancel(); 
 
       const audioPlayer = document.getElementById('global-audio-player') as HTMLAudioElement;
       if (audioPlayer) {
-          audioPlayer.pause(); // Stops previous MP3 immediately
+          audioPlayer.pause(); 
           audioPlayer.currentTime = 0;
           audioPlayer.src = `/audio/${lastBall}.mp3`;
           
-          audioPlayer.play().catch(() => {
-            if ('speechSynthesis' in window) {
-               const fallbackMsg = new SpeechSynthesisUtterance(`${letter} ${phoneticNumber}`);
-               fallbackMsg.lang = 'en-US';
-               window.speechSynthesis.speak(fallbackMsg);
-            }
-          });
-      }
-
-      if ('speechSynthesis' in window) {
+          // The critical catch block that prevents the screen from freezing!
+          const playPromise = audioPlayer.play();
+          if (playPromise !== undefined) {
+             playPromise.catch((err) => {
+                console.warn("Browser blocked audio playback:", err);
+                // Fallback to text-to-speech if MP3 is blocked
+                if ('speechSynthesis' in window) {
+                   const fallbackMsg = new SpeechSynthesisUtterance(`${letter} ${phoneticNumber}`);
+                   fallbackMsg.lang = 'en-US';
+                   window.speechSynthesis.speak(fallbackMsg);
+                }
+             });
+          }
+      } else if ('speechSynthesis' in window) {
          const msg = new SpeechSynthesisUtterance(letter);
          msg.lang = 'en-US';
          window.speechSynthesis.speak(msg);
@@ -107,10 +114,17 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
           </div>
         </div>
 
-        <div className="flex items-center space-x-2">
-          <span className="text-[10px] text-gray-400 font-semibold">{drawnNumbers.length}/75</span>
-          <button onClick={() => setIsAudioMuted(!isAudioMuted)} className="p-1 rounded-lg bg-[#182132] text-gray-300">
-            {isAudioMuted ? <VolumeX className="w-3.5 h-3.5 text-red-400" /> : <Volume2 className="w-3.5 h-3.5 text-[#10B981]" />}
+        <div className="flex items-center space-x-3">
+          {/* NEW: Display Net Possible Win during the game! */}
+          {totalPool !== undefined && (
+            <div className="flex flex-col items-end">
+              <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Possible Win</span>
+              <span className="text-xs font-black text-emerald-400 font-mono">{totalPool.toFixed(2)}</span>
+            </div>
+          )}
+          
+          <button onClick={() => setIsAudioMuted(!isAudioMuted)} className={`p-1.5 rounded-lg transition-colors ${isAudioMuted ? 'bg-red-500/20 animate-pulse' : 'bg-[#182132]'}`}>
+            {isAudioMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-[#10B981]" />}
           </button>
         </div>
       </div>
