@@ -1,23 +1,17 @@
 import React, { useState, useMemo } from 'react';
 import { Clock, Layers, Search, AlertCircle, ArrowUpRight, ArrowDownLeft, Trophy } from 'lucide-react';
 
-export interface LockedCardInfo { cardId: number; userId: number; username: string; }
-
 interface LobbyViewProps {
-  currentUserId: number | string; timeRemaining: number; roomStatus: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
+  timeRemaining: number; roomStatus: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
   totalPool: number; stakeAmount: number; selectedCardIds: number[]; takenCards: any[]; walletBalance: number;
   onOpenWallet: (tab: 'DEPOSIT' | 'WITHDRAW') => void; onToggleCard: (cardId: number) => void;
 }
 
 const TOTAL_CARDS = 600;
 
-// 🚨 FIX: Removed currentUserId from the destructured props to clear the TS6133 unused variable error
 export const LobbyView: React.FC<LobbyViewProps> = ({ timeRemaining, roomStatus, totalPool, stakeAmount, selectedCardIds, takenCards, walletBalance, onOpenWallet, onToggleCard }) => {
   const [searchQuery, setSearchQuery] = useState('');
   
-  // Safe parsing of taken cards array (handles both numbers and objects just in case)
-  const numTaken = takenCards.map(c => typeof c === 'object' ? Number(c.cardId) : Number(c));
-
   const filteredCards = Array.from({ length: TOTAL_CARDS }, (_, i) => i + 1).filter((id) => !searchQuery || id.toString().includes(searchQuery.trim()));
   const isBalanceZero = walletBalance < stakeAmount;
 
@@ -30,12 +24,18 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ timeRemaining, roomStatus,
     onToggleCard(cardId);
   };
 
+  // 🚨 FIX: Converts arrays to strings. This stops React from thinking the array is "new" every second, which completely kills the lag.
+  const selectedString = selectedCardIds.join(',');
+  const takenString = takenCards.map(c => typeof c === 'object' ? c.cardId : c).join(',');
+
   const cardsGrid = useMemo(() => {
+    const parsedSelected = selectedString ? selectedString.split(',').map(Number) : [];
+    const parsedTaken = takenString ? takenString.split(',').map(Number) : [];
+
     return filteredCards.map((cardId) => {
-      const isSelectedByMe = selectedCardIds.includes(cardId);
-      const isLockedByOther = numTaken.includes(cardId) && !isSelectedByMe;
+      const isSelectedByMe = parsedSelected.includes(cardId);
+      const isLockedByOther = parsedTaken.includes(cardId) && !isSelectedByMe;
       
-      // Never disable if it's already mine (so I can refund it!)
       const isDisabled = isLockedByOther;
 
       let cardClasses = 'relative h-12 rounded-xl flex flex-col items-center justify-center font-mono text-xs font-black transition-all active:scale-95 border ';
@@ -52,7 +52,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ timeRemaining, roomStatus,
         </button>
       );
     });
-  }, [filteredCards, selectedCardIds, numTaken, isBalanceZero]);
+  }, [filteredCards, selectedString, takenString, isBalanceZero]);
 
   return (
     <div className="flex flex-col h-full space-y-3 pb-6 px-3">

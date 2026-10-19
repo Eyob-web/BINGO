@@ -41,6 +41,7 @@ export default function App() {
   const [gameStatus, setGameStatus] = useState<'LOBBY' | 'PLAYING' | 'ENDED'>('LOBBY');
   const [lobbyTime, setLobbyTime] = useState(60);
   const [cardPrice, setCardPrice] = useState(10);
+  
   const [prizePool, setPrizePool] = useState(0); 
   
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
@@ -159,8 +160,10 @@ export default function App() {
           } else if (type === 'GAME_STARTED') {
             setGameStatus('PLAYING'); setPrizePool(data.totalPool || data.prizePool || 0); setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
             
-          } else if (type === 'BALL_DRAWN') {
-            setDrawnNumbers(data.history || []);
+          // 🚨 FIX: This was previously named BALL_DRAWN. Now it perfectly matches the backend.
+          } else if (type === 'NUMBER_DRAWN') {
+            // 🚨 FIX: Looking for drawnNumbers instead of history.
+            setDrawnNumbers(data.drawnNumbers || []);
             
           } else if (type === 'GAME_OVER') {
             setGameStatus('ENDED'); setWinnerInfo(data);
@@ -190,9 +193,8 @@ export default function App() {
 
     connect();
     return () => { isMounted = false; if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (socket) socket.close(); };
-  }, [user]);
+  }, [user, selectedCards]);
 
-  // 🚨 FIX: Undo connection. It now explicitly converts to Number before checking.
   const handleSelectCard = (cardId: number) => {
     const cid = Number(cardId);
     if (selectedCards.includes(cid)) {
@@ -202,7 +204,6 @@ export default function App() {
       return;
     }
     
-    // Convert takenCards to numbers to check safely
     const numTaken = takenCards.map(Number);
     if (numTaken.includes(cid)) return;
     
@@ -260,7 +261,7 @@ export default function App() {
 
             {gameStatus === 'LOBBY' ? (
               <LobbyView 
-                currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} totalPool={prizePool}
+                timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} totalPool={prizePool}
                 stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []} takenCards={takenCards}
                 walletBalance={balance || 0} onOpenWallet={openWalletDirectly} onToggleCard={handleSelectCard}
               />
