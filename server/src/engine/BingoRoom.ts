@@ -69,20 +69,20 @@ export class BingoRoom {
     this.broadcastPlayerList();
   }
 
-  // 🚨 FIX: Added preferredWallet argument and integrated Smart Wallet checkout
-  public handleSelectCard(userId: string, cardId: number, preferredWallet: 'MAIN' | 'BONUS' = 'MAIN'): { success: boolean; error?: string } {
+  // 🚨 UNDO FIX: Forces strict Number() casting so "25" and 25 match perfectly 🚨
+  public handleSelectCard(userId: string, rawCardId: any, preferredWallet: 'MAIN' | 'BONUS' = 'MAIN'): { success: boolean; error?: string } {
     const player = this.connectedClients.get(userId);
     if (!player) return { success: false, error: 'Session not found. Please reload.' };
     if (this.status !== 'LOBBY') return { success: false, error: 'Round in progress!' };
 
-    let cards = db.getActiveCards(userId);
+    const cardId = Number(rawCardId);
+    let cards = db.getActiveCards(userId) || [];
     
-    // --- UNDO / REFUND LOGIC ---
-    if (cards.includes(cardId)) {
+    // Check if player already owns it (Undo action)
+    if (cards.some(c => Number(c) === cardId)) {
       return this.handleDeselectCard(userId, cardId);
     }
 
-    // --- PURCHASE LOGIC ---
     if (cards.length >= 4) return { success: false, error: 'Maximum 4 cards allowed per player!' };
     if (this.cardOwners.has(cardId)) return { success: false, error: 'Card already taken!' };
 
@@ -136,11 +136,11 @@ export class BingoRoom {
     return { success: true };
   }
 
-  // 🚨 FIX: Undo / Refund Processor
-  public handleDeselectCard(userId: string, cardId: number): { success: boolean; error?: string } {
+  public handleDeselectCard(userId: string, rawCardId: any): { success: boolean; error?: string } {
     const player = this.connectedClients.get(userId);
     if (!player) return { success: false, error: 'Session not found.' };
 
+    const cardId = Number(rawCardId);
     const fundedBy = this.cardFunding.get(cardId) || 'MAIN';
     this.cardOwners.delete(cardId);
     this.cardFunding.delete(cardId);
@@ -151,8 +151,8 @@ export class BingoRoom {
       db.setBalance(userId, db.getBalance(userId) + this.cardPrice);
     }
 
-    let cards = db.getActiveCards(userId);
-    cards = cards.filter(id => id !== cardId);
+    let cards = db.getActiveCards(userId) || [];
+    cards = cards.filter(id => Number(id) !== cardId);
     db.setActiveCards(userId, cards);
     player.selectedCards = cards;
     this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
@@ -177,8 +177,11 @@ export class BingoRoom {
       this.broadcast({ type: 'TIMER_TICK', data: { remainingTime: this.remainingTime, status: this.status } });
       
       if (this.remainingTime <= 0) {
-        const activePlayers = new Set(this.cardOwners.values()).size;
-        
+        let activePlayers = 0;
+        this.connectedClients.forEach(p => {
+          if (p.selectedCards && p.selectedCards.length > 0) activePlayers++;
+        });
+
         if (activePlayers < this.minCardsToStart) {
           this.remainingTime = this.lobbyDuration;
           this.broadcast({ type: 'ROOM_RESET', data: { remainingTime: this.lobbyDuration, cardPrice: this.cardPrice, hardReset: false } });
@@ -204,7 +207,6 @@ export class BingoRoom {
     const calloutSpeed = settings.ballCalloutSpeed || 3000;
 
     this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.getPrizePool(), prizePool: this.getPrizePool(), drawnNumbers: this.drawnNumbers } });
-    
     this.callNextNumber();
 
     this.gameInterval = setInterval(() => {

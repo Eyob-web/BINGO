@@ -1,27 +1,61 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Clock, Layers, Search, AlertCircle, ArrowUpRight, ArrowDownLeft, Trophy } from 'lucide-react';
 
 export interface LockedCardInfo { cardId: number; userId: number; username: string; }
 
 interface LobbyViewProps {
   currentUserId: number | string; timeRemaining: number; roomStatus: 'LOBBY' | 'COUNTDOWN' | 'PLAYING' | 'GAME_OVER';
-  totalPool: number; stakeAmount: number; selectedCardIds: number[]; lockedCards: LockedCardInfo[]; walletBalance: number;
+  totalPool: number; stakeAmount: number; selectedCardIds: number[]; takenCards: any[]; walletBalance: number;
   onOpenWallet: (tab: 'DEPOSIT' | 'WITHDRAW') => void; onToggleCard: (cardId: number) => void;
 }
 
 const TOTAL_CARDS = 600;
 
-export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaining, roomStatus, totalPool, stakeAmount, selectedCardIds, lockedCards, walletBalance, onOpenWallet, onToggleCard }) => {
+// 🚨 FIX: Removed currentUserId from the destructured props to clear the TS6133 unused variable error
+export const LobbyView: React.FC<LobbyViewProps> = ({ timeRemaining, roomStatus, totalPool, stakeAmount, selectedCardIds, takenCards, walletBalance, onOpenWallet, onToggleCard }) => {
   const [searchQuery, setSearchQuery] = useState('');
-  const lockedMap = new Map<number, LockedCardInfo>();
-  lockedCards.forEach((c) => lockedMap.set(c.cardId, c));
+  
+  // Safe parsing of taken cards array (handles both numbers and objects just in case)
+  const numTaken = takenCards.map(c => typeof c === 'object' ? Number(c.cardId) : Number(c));
 
   const filteredCards = Array.from({ length: TOTAL_CARDS }, (_, i) => i + 1).filter((id) => !searchQuery || id.toString().includes(searchQuery.trim()));
   const isBalanceZero = walletBalance < stakeAmount;
 
+  const handleCardClick = (cardId: number) => {
+    const isSelectedByMe = selectedCardIds.includes(cardId);
+    if (!isSelectedByMe && isBalanceZero) {
+       onOpenWallet('DEPOSIT');
+       return;
+    }
+    onToggleCard(cardId);
+  };
+
+  const cardsGrid = useMemo(() => {
+    return filteredCards.map((cardId) => {
+      const isSelectedByMe = selectedCardIds.includes(cardId);
+      const isLockedByOther = numTaken.includes(cardId) && !isSelectedByMe;
+      
+      // Never disable if it's already mine (so I can refund it!)
+      const isDisabled = isLockedByOther;
+
+      let cardClasses = 'relative h-12 rounded-xl flex flex-col items-center justify-center font-mono text-xs font-black transition-all active:scale-95 border ';
+      if (isSelectedByMe) cardClasses += 'bg-amber-500 border-amber-400 text-black shadow-lg shadow-amber-500/30 scale-[1.02]';
+      else if (isLockedByOther) cardClasses += 'bg-[#181F2C] border-[#2A374E] text-gray-500 cursor-not-allowed opacity-60';
+      else if (isBalanceZero) cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-400 hover:border-amber-500/50 hover:bg-[#1A2332]';
+      else cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-200 hover:border-amber-500 hover:bg-[#1A2332]';
+
+      return (
+        <button key={cardId} disabled={Boolean(isDisabled)} onClick={() => handleCardClick(cardId)} className={cardClasses}>
+          <span>#{cardId}</span>
+          {isSelectedByMe && <span className="text-[8px] font-sans font-bold uppercase tracking-wider text-black">MINE</span>}
+          {isLockedByOther && <span className="text-[7px] font-sans font-bold uppercase tracking-tight text-red-400 truncate max-w-[90%]">TAKEN</span>}
+        </button>
+      );
+    });
+  }, [filteredCards, selectedCardIds, numTaken, isBalanceZero]);
+
   return (
     <div className="flex flex-col h-full space-y-3 pb-6 px-3">
-      
       <div className="grid grid-cols-2 gap-3 mt-4">
         <button onClick={() => onOpenWallet('DEPOSIT')} className="flex items-center justify-center space-x-2 bg-emerald-500 hover:bg-emerald-400 text-black py-2.5 rounded-xl font-black text-xs uppercase tracking-wide shadow-lg shadow-emerald-500/20 active:scale-95 transition-all">
           <ArrowDownLeft className="w-4 h-4" /><span>Deposit</span>
@@ -79,28 +113,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaini
 
       <div className="flex-1 min-h-[300px] overflow-y-auto pr-1 pb-10">
         <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
-          {filteredCards.map((cardId) => {
-            const isSelectedByMe = selectedCardIds.includes(cardId);
-            const lock = lockedMap.get(cardId);
-            const isLockedByOther = lock && String(lock.userId) !== String(currentUserId);
-            
-            // FIX: If you selected it, it is NEVER disabled. You can always click to undo it.
-            const isDisabled = isLockedByOther || (!isSelectedByMe && isBalanceZero);
-
-            let cardClasses = 'relative h-12 rounded-xl flex flex-col items-center justify-center font-mono text-xs font-black transition-all active:scale-95 border ';
-            if (isSelectedByMe) cardClasses += 'bg-amber-500 border-amber-400 text-black shadow-lg shadow-amber-500/30 scale-[1.02]';
-            else if (isLockedByOther) cardClasses += 'bg-[#181F2C] border-[#2A374E] text-gray-500 cursor-not-allowed opacity-60';
-            else if (isBalanceZero) cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-400 cursor-not-allowed opacity-60';
-            else cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-200 hover:border-amber-500 hover:bg-[#1A2332]';
-
-            return (
-              <button key={cardId} disabled={Boolean(isDisabled)} onClick={() => onToggleCard(cardId)} className={cardClasses}>
-                <span>#{cardId}</span>
-                {isSelectedByMe && <span className="text-[8px] font-sans font-bold uppercase tracking-wider text-black">MINE</span>}
-                {isLockedByOther && <span className="text-[7px] font-sans font-bold uppercase tracking-tight text-red-400 truncate max-w-[90%]">@{lock?.username || 'TAKEN'}</span>}
-              </button>
-            );
-          })}
+          {cardsGrid}
         </div>
       </div>
     </div>
