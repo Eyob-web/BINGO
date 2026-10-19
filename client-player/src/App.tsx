@@ -45,7 +45,7 @@ export default function App() {
   const [prizePool, setPrizePool] = useState(0); 
   
   const [selectedCards, setSelectedCards] = useState<number[]>([]);
-  const [lockedCards, setLockedCards] = useState<any[]>([]); // FIX: True mapped state from server
+  const [takenCards, setTakenCards] = useState<number[]>([]);
   const [drawnNumbers, setDrawnNumbers] = useState<number[]>([]);
   const [winnerInfo, setWinnerInfo] = useState<{winnerName: string, winAmount: number, winningCards: number[]} | null>(null);
   
@@ -79,11 +79,36 @@ export default function App() {
   }, [user]);
 
   useEffect(() => {
+    const unlockAudio = () => {
+      const audioEl = document.getElementById('global-audio-player') as HTMLAudioElement;
+      if (audioEl) { audioEl.play().then(() => audioEl.pause()).catch(() => {}); }
+      if ('speechSynthesis' in window) { const silentMsg = new SpeechSynthesisUtterance(''); silentMsg.volume = 0; window.speechSynthesis.speak(silentMsg); }
+      document.removeEventListener('click', unlockAudio); document.removeEventListener('touchstart', unlockAudio);
+    };
+    document.addEventListener('click', unlockAudio); document.addEventListener('touchstart', unlockAudio);
+    return () => { document.removeEventListener('click', unlockAudio); document.removeEventListener('touchstart', unlockAudio); };
+  }, []);
+
+  useEffect(() => {
     let u: any = { id: 'Demo_' + Math.floor(Math.random() * 1000), first_name: 'Player' };
     if (WebApp) { try { WebApp.ready(); WebApp.expand(); if (WebApp.initDataUnsafe?.user) u = WebApp.initDataUnsafe.user; } catch (e) {} }
     const validName = u.username || u.first_name || 'Player';
     setUser({ ...u, username: validName, display_name: validName });
   }, []);
+
+  useEffect(() => {
+    if (gameStatus === 'ENDED') {
+      try {
+        if ('speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+          setTimeout(() => {
+             const msg = new SpeechSynthesisUtterance("BINGO! We have a winner!");
+             msg.lang = 'en-US'; msg.rate = 0.9; msg.volume = 1; window.speechSynthesis.speak(msg);
+          }, 100);
+        }
+      } catch (e) {}
+    }
+  }, [gameStatus]);
 
   useEffect(() => {
     if (!user) return;
@@ -101,52 +126,36 @@ export default function App() {
       socket.onmessage = (event) => {
         try {
           const { type, data } = JSON.parse(event.data);
-          
           if (type === 'ROOM_STATE') {
-            setGameStatus(data.status || 'LOBBY'); setLobbyTime(data.remainingTime || 0); setCardPrice(data.cardPrice || 10); setPrizePool(data.totalPool || 0);
-            if (data.lockedCards) setLockedCards(data.lockedCards);
+            setGameStatus(data.status || 'LOBBY'); setLobbyTime(data.remainingTime || 0); setCardPrice(data.cardPrice || 10); setPrizePool(data.prizePool || 0);
+            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
             setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []); 
             if (data.balance !== undefined) setBalance(data.balance);
-            
           } else if (type === 'ROOM_CONFIG_UPDATED') {
             setCardPrice(data.cardPrice || 10); setLobbyTime(data.remainingTime || 0);
-            
+          } else if (type === 'CARD_SELECTION_UPDATED') {
+            setSelectedCards(Array.isArray(data.selectedCards) ? data.selectedCards : []); 
+            setPrizePool(data.prizePool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'LOBBY_TICK') {
             setLobbyTime(data.remainingTime || 0); setGameStatus(data.status || 'LOBBY');
-            if (data.lockedCards) setLockedCards(data.lockedCards);
-            if (data.totalPool !== undefined) setPrizePool(data.totalPool);
-            
-          } else if (type === 'POOL_UPDATED') {
-            if (data.lockedCards) setLockedCards(data.lockedCards);
-            if (data.totalPool !== undefined) setPrizePool(data.totalPool);
-
-          } else if (type === 'CARD_PURCHASED') {
-            if (data.mainBalance !== undefined) setBalance(data.mainBalance);
-            if (data.bonusBalance !== undefined) setBonusBalance(data.bonusBalance);
-            if (data.cardId && !selectedCards.includes(data.cardId)) setSelectedCards(prev => [...prev, data.cardId]);
-            
-          } else if (type === 'CARD_REFUNDED') {
-            if (data.mainBalance !== undefined) setBalance(data.mainBalance);
-            if (data.bonusBalance !== undefined) setBonusBalance(data.bonusBalance);
-            if (data.cardId) setSelectedCards(prev => prev.filter(id => id !== data.cardId));
-
           } else if (type === 'GAME_STARTED') {
-            setGameStatus('PLAYING'); setPrizePool(data.totalPool || 0); setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
-            
-          } else if (type === 'BALL_DRAWN') {
-            setDrawnNumbers(data.history || []);
-            
+            setGameStatus('PLAYING'); setPrizePool(data.prizePool || 0); setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
+          } else if (type === 'NUMBER_DRAWN') {
+            setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
+          } else if (type === 'POOL_UPDATED') {
+            setPrizePool(data.prizePool || 0); setTakenCards(Array.isArray(data.takenCards) ? data.takenCards : []);
           } else if (type === 'GAME_OVER') {
             setGameStatus('ENDED'); setWinnerInfo(data);
-            
           } else if (type === 'ROOM_RESET') {
-            if (data.hardReset) { setSelectedCards([]); setLockedCards([]); cardGridsRef.current = {}; }
+            if (data.hardReset) { setSelectedCards([]); setTakenCards([]); cardGridsRef.current = {}; }
             setGameStatus('LOBBY'); setWinnerInfo(null); setPrizePool(0); setLobbyTime(data.remainingTime || 60); setDrawnNumbers([]);
-            
-          } else if (type === 'BALANCE_UPDATED') {
+          } else if (type === 'BALANCE_UPDATED' || type === 'CARD_PURCHASED') {
+            if (data.balance !== undefined) setBalance(data.balance);
             if (data.mainBalance !== undefined) setBalance(data.mainBalance);
             if (data.bonusBalance !== undefined) setBonusBalance(data.bonusBalance);
-            
+            if (type === 'CARD_PURCHASED' && data.cardId) {
+               setSelectedCards(prev => [...prev, data.cardId]); 
+            }
           } else if (type === 'WAGERING_UNLOCKED') {
             alert(`🎊 WAGERING COMPLETE! 🎊\n\n${data.message}`);
             if (data.newMainBalance !== undefined) setBalance(data.newMainBalance);
@@ -163,21 +172,18 @@ export default function App() {
 
     connect();
     return () => { isMounted = false; if (pingIntervalRef.current) clearInterval(pingIntervalRef.current); if (socket) socket.close(); };
-  }, [user, selectedCards]); // Added selectedCards to dependency array so it can properly filter during refunds
+  }, [user]);
 
-  // 🚨 FIX: Allow users to click their own card to refund/undo it 🚨
+  // FIX: Properly route the undo/refund request to the server!
   const handleSelectCard = (cardId: number) => {
     if (selectedCards.includes(cardId)) {
-       // If I already own it, send a refund request!
-       if (ws && ws.readyState === WebSocket.OPEN) {
-         ws.send(JSON.stringify({ type: 'DESELECT_CARD', data: { cardId } }));
-       }
-       return;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type: 'SELECT_CARD', data: { cardId, walletType: 'MAIN' } }));
+      }
+      return;
     }
     
-    // If someone else owns it, block it
-    if (lockedCards.some(c => c.cardId === cardId && String(c.userId) !== String(user?.id))) return;
-    
+    if (takenCards.includes(cardId)) return;
     if (selectedCards.length >= 4) return alert("Maximum 4 cards allowed per player!");
     
     setCheckoutCardId(cardId);
@@ -210,7 +216,8 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-      {/* STRICT PC/MOBILE WRAPPER */}
+      <audio id="global-audio-player" className="hidden" preload="auto" />
+
       <div className="bg-black min-h-screen w-full flex justify-center items-start overflow-hidden">
         <div className="w-full max-w-[430px] bg-[#0A0D14] min-h-screen relative text-white font-sans shadow-2xl border-x border-[#1E293B] overflow-x-hidden flex flex-col">
           
@@ -234,15 +241,15 @@ export default function App() {
             {gameStatus === 'LOBBY' ? (
               <LobbyView 
                 currentUserId={user?.id || 0} timeRemaining={lobbyTime || 0} roomStatus={gameStatus as any} totalPool={prizePool}
-                stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []} lockedCards={lockedCards}
+                stakeAmount={cardPrice || 10} selectedCardIds={selectedCards || []} lockedCards={(takenCards || []).map(id => ({ cardId: id, userId: 0, username: 'Taken' }))}
                 walletBalance={balance || 0} onOpenWallet={openWalletDirectly} onToggleCard={handleSelectCard}
               />
             ) : (
               <LiveGameView 
-                drawnNumbers={drawnNumbers || []} lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
-                myCards={(selectedCards || []).map(id => { if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id); return { cardId: id, grid: cardGridsRef.current[id] }; })}
-                onBingoWin={handleBingoWin} totalPool={prizePool}
-              />
+              drawnNumbers={drawnNumbers || []} lastBall={drawnNumbers.length > 0 ? drawnNumbers[drawnNumbers.length - 1] : null}
+              myCards={(selectedCards || []).map(id => { if (!cardGridsRef.current[id]) cardGridsRef.current[id] = generateBingoGrid(id); return { cardId: id, grid: cardGridsRef.current[id] }; })}
+              onBingoWin={handleBingoWin} totalPool={prizePool}
+            />
             )}
           </div>
 

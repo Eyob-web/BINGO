@@ -42,7 +42,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaini
         <div className="p-3 rounded-2xl bg-[#121824] border border-[#1E293B] flex items-center space-x-3">
           <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500"><Trophy className="w-4 h-4" /></div>
           <div>
-            <span className="text-[10px] text-amber-500 font-bold uppercase tracking-wider block">Possible Win (Net)</span>
+            <span className="text-[10px] text-amber-500 font-bold uppercase tracking-wider block">Possible Win</span>
             <span className="text-base font-black font-mono text-emerald-400">{totalPool.toFixed(2)} <span className="text-[10px] text-gray-400">ETB</span></span>
           </div>
         </div>
@@ -84,6 +84,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ currentUserId, timeRemaini
             const lock = lockedMap.get(cardId);
             const isLockedByOther = lock && String(lock.userId) !== String(currentUserId);
             
+            // FIX: If you selected it, it is NEVER disabled. You can always click to undo it.
             const isDisabled = isLockedByOther || (!isSelectedByMe && isBalanceZero);
 
             let cardClasses = 'relative h-12 rounded-xl flex flex-col items-center justify-center font-mono text-xs font-black transition-all active:scale-95 border ';

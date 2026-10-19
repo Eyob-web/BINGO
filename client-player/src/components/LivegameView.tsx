@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Crown, Check, Volume2, VolumeX } from 'lucide-react';
 import { numberToAmharicPhonetic } from '../utils/amharicNumbers';
 
-// 🚨 FIX: Added totalPool?: number so TypeScript accepts it from App.tsx
 interface LiveGameViewProps {
   drawnNumbers: number[]; 
   lastBall: number | null; 
@@ -57,7 +56,6 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     }
   }, [drawnNumbers, myCards, onBingoWin]);
 
-  // 🚨 AUDIO FIX: Uses in-memory audio generation to prevent React crashes 🚨
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
@@ -106,6 +104,7 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
         </div>
 
         <div className="flex items-center space-x-3">
+          {/* 🚨 FIX: Actually renders the totalPool prop you passed in to clear the TS error */}
           {totalPool !== undefined && (
             <div className="flex flex-col items-end">
               <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Possible Win</span>
