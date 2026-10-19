@@ -28,11 +28,20 @@ export class BingoRoom {
 
   constructor(id: string) {
     this.id = id;
+    
+    // 🚨 FIX: Wipe out any ghost cards from the DB on startup so it never starts empty
+    db.clearAllActiveCards();
+    this.cardFunding.clear();
+    this.cardOwners.clear();
+    this.totalPool = 0;
+
     const settings = db.getSettings();
     this.lobbyDuration = Number(settings.lobbyDuration) || 60;
     this.cardPrice = Number(settings.cardPrice) || 10;
-    this.minCardsToStart = Number(settings.minCardsToStart) || 2;
-    this.totalPool = db.getAllActiveCardsCount() * this.cardPrice;
+    
+    // 🚨 FIX: Hard lock to guarantee it NEVER drops below 2 players
+    this.minCardsToStart = Math.max(2, Number(settings.minCardsToStart) || 2); 
+    
     this.startLobbyTimer();
   }
 
@@ -48,7 +57,7 @@ export class BingoRoom {
   public updateConfig(lobbyDuration: number, cardPrice: number, minCardsToStart: number, systemPercentage: number, ballCalloutSpeed: number) {
     this.lobbyDuration = Number(lobbyDuration);
     this.cardPrice = Number(cardPrice);
-    this.minCardsToStart = Number(minCardsToStart);
+    this.minCardsToStart = Math.max(2, Number(minCardsToStart));
     if (this.status === 'LOBBY') this.remainingTime = this.lobbyDuration;
     db.saveSettings(lobbyDuration, cardPrice, minCardsToStart, systemPercentage, ballCalloutSpeed);
     this.broadcast({ type: 'ROOM_CONFIG_UPDATED', data: { cardPrice: this.cardPrice, lobbyDuration: this.lobbyDuration, minCardsToStart: this.minCardsToStart, remainingTime: this.remainingTime } });
@@ -165,30 +174,30 @@ export class BingoRoom {
     return { success: true };
   }
 
+  // 🚨 FIX: Flawless, strict 2-player lobby loop
   public startLobbyTimer() {
     if (this.timer) clearInterval(this.timer);
     this.remainingTime = this.lobbyDuration;
     this.status = 'LOBBY';
 
     this.timer = setInterval(() => {
-      this.remainingTime--;
-      
-      // 🚨 TIMING FIX: Explicitly broadcast LOBBY_TICK so the frontend timer ticks down properly!
-      this.broadcast({ type: 'LOBBY_TICK', data: { remainingTime: this.remainingTime, status: this.status } });
-      
-      if (this.remainingTime <= 0) {
-        let activePlayers = 0;
-        this.connectedClients.forEach(p => {
-          if (p.selectedCards && p.selectedCards.length > 0) activePlayers++;
-        });
+      // Strictly count unique humans who currently own cards in memory
+      const activePlayers = new Set(this.cardOwners.values()).size;
+      const requiredPlayers = Math.max(2, this.minCardsToStart);
 
-        if (activePlayers < this.minCardsToStart) {
-          this.remainingTime = this.lobbyDuration;
-          this.broadcast({ type: 'ROOM_RESET', data: { remainingTime: this.lobbyDuration, cardPrice: this.cardPrice, hardReset: false } });
-        } else {
+      if (activePlayers >= requiredPlayers) {
+        // We have enough players, tick the clock down!
+        this.remainingTime--;
+        this.broadcast({ type: 'TIMER_TICK', data: { remainingTime: this.remainingTime, status: 'COUNTDOWN' } });
+        
+        if (this.remainingTime <= 0) {
           clearInterval(this.timer!);
           this.startGame();
         }
+      } else {
+        // Not enough players. Freeze the clock at Max Time and wait.
+        this.remainingTime = this.lobbyDuration;
+        this.broadcast({ type: 'TIMER_TICK', data: { remainingTime: this.remainingTime, status: 'LOBBY' } });
       }
     }, 1000);
   }
@@ -233,7 +242,6 @@ export class BingoRoom {
     this.status = 'ENDED';
     if (this.gameInterval) clearInterval(this.gameInterval);
     
-    // 🚨 STRICT NUMBER FIX: Guarantees House Profit is calculated with numbers, not strings
     const takePercentage = Number(db.getSettings().systemPercentage) || 0;
     const houseCut = Number(this.totalPool) * (takePercentage / 100);
     const winAmount = Number(this.totalPool) - houseCut;
