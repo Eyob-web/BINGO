@@ -29,16 +29,16 @@ export class BingoRoom {
   constructor(id: string) {
     this.id = id;
     const settings = db.getSettings();
-    this.lobbyDuration = settings.lobbyDuration || 60;
-    this.cardPrice = settings.cardPrice || 10;
-    this.minCardsToStart = settings.minCardsToStart || 2;
+    this.lobbyDuration = Number(settings.lobbyDuration) || 60;
+    this.cardPrice = Number(settings.cardPrice) || 10;
+    this.minCardsToStart = Number(settings.minCardsToStart) || 2;
     this.totalPool = db.getAllActiveCardsCount() * this.cardPrice;
     this.startLobbyTimer();
   }
 
   public getPrizePool(): number {
-    const takePercentage = db.getSettings().systemPercentage || 0;
-    return this.totalPool * (1 - (takePercentage / 100));
+    const takePercentage = Number(db.getSettings().systemPercentage) || 0;
+    return Number(this.totalPool) * (1 - (takePercentage / 100));
   }
 
   public getAllTakenCards(): number[] {
@@ -46,12 +46,12 @@ export class BingoRoom {
   }
 
   public updateConfig(lobbyDuration: number, cardPrice: number, minCardsToStart: number, systemPercentage: number, ballCalloutSpeed: number) {
-    this.lobbyDuration = lobbyDuration;
-    this.cardPrice = cardPrice;
-    this.minCardsToStart = minCardsToStart;
-    if (this.status === 'LOBBY') this.remainingTime = lobbyDuration;
+    this.lobbyDuration = Number(lobbyDuration);
+    this.cardPrice = Number(cardPrice);
+    this.minCardsToStart = Number(minCardsToStart);
+    if (this.status === 'LOBBY') this.remainingTime = this.lobbyDuration;
     db.saveSettings(lobbyDuration, cardPrice, minCardsToStart, systemPercentage, ballCalloutSpeed);
-    this.broadcast({ type: 'ROOM_CONFIG_UPDATED', data: { cardPrice, lobbyDuration, minCardsToStart, remainingTime: this.remainingTime } });
+    this.broadcast({ type: 'ROOM_CONFIG_UPDATED', data: { cardPrice: this.cardPrice, lobbyDuration: this.lobbyDuration, minCardsToStart: this.minCardsToStart, remainingTime: this.remainingTime } });
   }
 
   public handlePlayerJoin(userId: string, username: string, ws: WebSocket) {
@@ -69,7 +69,6 @@ export class BingoRoom {
     this.broadcastPlayerList();
   }
 
-  // 🚨 UNDO FIX: Forces strict Number() casting so "25" and 25 match perfectly 🚨
   public handleSelectCard(userId: string, rawCardId: any, preferredWallet: 'MAIN' | 'BONUS' = 'MAIN'): { success: boolean; error?: string } {
     const player = this.connectedClients.get(userId);
     if (!player) return { success: false, error: 'Session not found. Please reload.' };
@@ -78,7 +77,6 @@ export class BingoRoom {
     const cardId = Number(rawCardId);
     let cards = db.getActiveCards(userId) || [];
     
-    // Check if player already owns it (Undo action)
     if (cards.some(c => Number(c) === cardId)) {
       return this.handleDeselectCard(userId, cardId);
     }
@@ -174,7 +172,9 @@ export class BingoRoom {
 
     this.timer = setInterval(() => {
       this.remainingTime--;
-      this.broadcast({ type: 'TIMER_TICK', data: { remainingTime: this.remainingTime, status: this.status } });
+      
+      // 🚨 TIMING FIX: Explicitly broadcast LOBBY_TICK so the frontend timer ticks down properly!
+      this.broadcast({ type: 'LOBBY_TICK', data: { remainingTime: this.remainingTime, status: this.status } });
       
       if (this.remainingTime <= 0) {
         let activePlayers = 0;
@@ -204,7 +204,7 @@ export class BingoRoom {
     }
 
     const settings = db.getSettings();
-    const calloutSpeed = settings.ballCalloutSpeed || 3000;
+    const calloutSpeed = Number(settings.ballCalloutSpeed) || 3000;
 
     this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.getPrizePool(), prizePool: this.getPrizePool(), drawnNumbers: this.drawnNumbers } });
     this.callNextNumber();
@@ -233,10 +233,10 @@ export class BingoRoom {
     this.status = 'ENDED';
     if (this.gameInterval) clearInterval(this.gameInterval);
     
-    const settings = db.getSettings();
-    const takePercentage = settings.systemPercentage || 0;
-    const houseCut = this.totalPool * (takePercentage / 100);
-    const winAmount = this.totalPool - houseCut;
+    // 🚨 STRICT NUMBER FIX: Guarantees House Profit is calculated with numbers, not strings
+    const takePercentage = Number(db.getSettings().systemPercentage) || 0;
+    const houseCut = Number(this.totalPool) * (takePercentage / 100);
+    const winAmount = Number(this.totalPool) - houseCut;
 
     db.addHouseProfit(houseCut);
     

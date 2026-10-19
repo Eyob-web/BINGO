@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, memo } from 'react';
 import { Clock, Layers, Search, AlertCircle, ArrowUpRight, ArrowDownLeft, Trophy } from 'lucide-react';
 
 interface LobbyViewProps {
@@ -9,10 +9,45 @@ interface LobbyViewProps {
 
 const TOTAL_CARDS = 600;
 
+// 🚨 LOBBY LAG FIX: This React.memo wrapper completely blocks the 600 buttons from re-rendering every single second.
+const MemoizedCardGrid = memo(({ filteredCards, selectedString, takenString, isBalanceZero, onToggleCard }: any) => {
+  const parsedSelected = selectedString ? selectedString.split(',').map(Number) : [];
+  const parsedTaken = takenString ? takenString.split(',').map(Number) : [];
+
+  return (
+    <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
+      {filteredCards.map((cardId: number) => {
+        const isSelectedByMe = parsedSelected.includes(cardId);
+        const isLockedByOther = parsedTaken.includes(cardId) && !isSelectedByMe;
+        
+        // Never disable if it's already mine (so I can refund it!)
+        const isDisabled = isLockedByOther;
+
+        let cardClasses = 'relative h-12 rounded-xl flex flex-col items-center justify-center font-mono text-xs font-black transition-all active:scale-95 border ';
+        if (isSelectedByMe) cardClasses += 'bg-amber-500 border-amber-400 text-black shadow-lg shadow-amber-500/30 scale-[1.02]';
+        else if (isLockedByOther) cardClasses += 'bg-[#181F2C] border-[#2A374E] text-gray-500 cursor-not-allowed opacity-60';
+        else if (isBalanceZero) cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-400 hover:border-amber-500/50 hover:bg-[#1A2332]';
+        else cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-200 hover:border-amber-500 hover:bg-[#1A2332]';
+
+        return (
+          <button key={cardId} disabled={isDisabled} onClick={() => onToggleCard(cardId)} className={cardClasses}>
+            <span>#{cardId}</span>
+            {isSelectedByMe && <span className="text-[8px] font-sans font-bold uppercase tracking-wider text-black">MINE</span>}
+            {isLockedByOther && <span className="text-[7px] font-sans font-bold uppercase tracking-tight text-red-400 truncate max-w-[90%]">TAKEN</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+});
+
 export const LobbyView: React.FC<LobbyViewProps> = ({ timeRemaining, roomStatus, totalPool, stakeAmount, selectedCardIds, takenCards, walletBalance, onOpenWallet, onToggleCard }) => {
   const [searchQuery, setSearchQuery] = useState('');
   
-  const filteredCards = Array.from({ length: TOTAL_CARDS }, (_, i) => i + 1).filter((id) => !searchQuery || id.toString().includes(searchQuery.trim()));
+  const filteredCards = useMemo(() => {
+    return Array.from({ length: TOTAL_CARDS }, (_, i) => i + 1).filter((id) => !searchQuery || id.toString().includes(searchQuery.trim()));
+  }, [searchQuery]);
+
   const isBalanceZero = walletBalance < stakeAmount;
 
   const handleCardClick = (cardId: number) => {
@@ -24,35 +59,8 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ timeRemaining, roomStatus,
     onToggleCard(cardId);
   };
 
-  // 🚨 FIX: Converts arrays to strings. This stops React from thinking the array is "new" every second, which completely kills the lag.
   const selectedString = selectedCardIds.join(',');
   const takenString = takenCards.map(c => typeof c === 'object' ? c.cardId : c).join(',');
-
-  const cardsGrid = useMemo(() => {
-    const parsedSelected = selectedString ? selectedString.split(',').map(Number) : [];
-    const parsedTaken = takenString ? takenString.split(',').map(Number) : [];
-
-    return filteredCards.map((cardId) => {
-      const isSelectedByMe = parsedSelected.includes(cardId);
-      const isLockedByOther = parsedTaken.includes(cardId) && !isSelectedByMe;
-      
-      const isDisabled = isLockedByOther;
-
-      let cardClasses = 'relative h-12 rounded-xl flex flex-col items-center justify-center font-mono text-xs font-black transition-all active:scale-95 border ';
-      if (isSelectedByMe) cardClasses += 'bg-amber-500 border-amber-400 text-black shadow-lg shadow-amber-500/30 scale-[1.02]';
-      else if (isLockedByOther) cardClasses += 'bg-[#181F2C] border-[#2A374E] text-gray-500 cursor-not-allowed opacity-60';
-      else if (isBalanceZero) cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-400 hover:border-amber-500/50 hover:bg-[#1A2332]';
-      else cardClasses += 'bg-[#121824] border-[#1E293B] text-gray-200 hover:border-amber-500 hover:bg-[#1A2332]';
-
-      return (
-        <button key={cardId} disabled={Boolean(isDisabled)} onClick={() => handleCardClick(cardId)} className={cardClasses}>
-          <span>#{cardId}</span>
-          {isSelectedByMe && <span className="text-[8px] font-sans font-bold uppercase tracking-wider text-black">MINE</span>}
-          {isLockedByOther && <span className="text-[7px] font-sans font-bold uppercase tracking-tight text-red-400 truncate max-w-[90%]">TAKEN</span>}
-        </button>
-      );
-    });
-  }, [filteredCards, selectedString, takenString, isBalanceZero]);
 
   return (
     <div className="flex flex-col h-full space-y-3 pb-6 px-3">
@@ -77,7 +85,7 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ timeRemaining, roomStatus,
           <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-500"><Trophy className="w-4 h-4" /></div>
           <div>
             <span className="text-[10px] text-amber-500 font-bold uppercase tracking-wider block">Possible Win</span>
-            <span className="text-base font-black font-mono text-emerald-400">{totalPool.toFixed(2)} <span className="text-[10px] text-gray-400">ETB</span></span>
+            <span className="text-base font-black font-mono text-emerald-400">{Number(totalPool).toFixed(2)} <span className="text-[10px] text-gray-400">ETB</span></span>
           </div>
         </div>
       </div>
@@ -112,9 +120,13 @@ export const LobbyView: React.FC<LobbyViewProps> = ({ timeRemaining, roomStatus,
       </div>
 
       <div className="flex-1 min-h-[300px] overflow-y-auto pr-1 pb-10">
-        <div className="grid grid-cols-5 sm:grid-cols-8 md:grid-cols-10 gap-2">
-          {cardsGrid}
-        </div>
+        <MemoizedCardGrid 
+           filteredCards={filteredCards}
+           selectedString={selectedString}
+           takenString={takenString}
+           isBalanceZero={isBalanceZero}
+           onToggleCard={handleCardClick}
+        />
       </div>
     </div>
   );

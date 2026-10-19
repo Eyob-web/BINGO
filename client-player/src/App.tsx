@@ -135,7 +135,8 @@ export default function App() {
           } else if (type === 'ROOM_CONFIG_UPDATED') {
             setCardPrice(data.cardPrice || 10); setLobbyTime(data.remainingTime || 0);
             
-          } else if (type === 'LOBBY_TICK') {
+          // 🚨 TIMER FIX: Listens for both TICK events just in case, ensuring the clock NEVER freezes.
+          } else if (type === 'LOBBY_TICK' || type === 'TIMER_TICK') {
             setLobbyTime(data.remainingTime || 0); setGameStatus(data.status || 'LOBBY');
             
           } else if (type === 'POOL_UPDATED') {
@@ -160,9 +161,7 @@ export default function App() {
           } else if (type === 'GAME_STARTED') {
             setGameStatus('PLAYING'); setPrizePool(data.totalPool || data.prizePool || 0); setDrawnNumbers(Array.isArray(data.drawnNumbers) ? data.drawnNumbers : []);
             
-          // 🚨 FIX: This was previously named BALL_DRAWN. Now it perfectly matches the backend.
           } else if (type === 'NUMBER_DRAWN') {
-            // 🚨 FIX: Looking for drawnNumbers instead of history.
             setDrawnNumbers(data.drawnNumbers || []);
             
           } else if (type === 'GAME_OVER') {
@@ -204,7 +203,7 @@ export default function App() {
       return;
     }
     
-    const numTaken = takenCards.map(Number);
+    const numTaken = takenCards.map(c => typeof c === 'object' ? Number(c.cardId) : Number(c));
     if (numTaken.includes(cid)) return;
     
     if (selectedCards.length >= 4) return alert("Maximum 4 cards allowed per player!");

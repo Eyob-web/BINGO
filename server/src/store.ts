@@ -43,7 +43,6 @@ export const initDatabase = async () => {
       let doc = await StoreModel.findOne({ documentId: 'main_db' });
       if (!doc) doc = await StoreModel.create({ documentId: 'main_db', data: DEFAULT_DATA });
       
-      // 🚨 FIX: Deep merge ensures nothing vanishes!
       memoryStore = { 
         ...DEFAULT_DATA, 
         ...doc.data,
@@ -56,6 +55,7 @@ export const initDatabase = async () => {
       if (!memoryStore.wageringProgress) memoryStore.wageringProgress = {};
       if (!memoryStore.referrals) memoryStore.referrals = {};
       if (!memoryStore.activeRoundCards) memoryStore.activeRoundCards = {};
+      if (typeof memoryStore.houseProfit !== 'number') memoryStore.houseProfit = 0;
 
       isDbReady = true; 
       writeDb(memoryStore);
@@ -78,9 +78,7 @@ export const initDatabase = async () => {
 function writeDb(newData: StoredData): void {
   if (!isDbReady) return; 
   memoryStore = newData;
-
   if (process.env.MONGO_URI) {
-    // 🚨 FIX: $set ensures Mongoose forces the update
     StoreModel.updateOne({ documentId: 'main_db' }, { $set: { data: memoryStore } }).catch(e => console.error("Mongo Save Error:", e));
   } else {
     try { fs.writeFileSync(DB_FILE, JSON.stringify(memoryStore, null, 2), 'utf8'); } catch (e) {}
@@ -148,7 +146,6 @@ export const db = {
   getSettings: () => readDb().settings || DEFAULT_DATA.settings,
   saveSettings: (lobbyDuration: number, cardPrice: number, minCardsToStart: number, systemPercentage: number, ballCalloutSpeed: number, referralBonusAmount?: number, wageringMultiplier?: number) => {
     const data = readDb();
-    // 🚨 FIX: Safe property update ensures existing variables are never wiped out
     data.settings = {
       lobbyDuration: Number(lobbyDuration), cardPrice: Number(cardPrice), minCardsToStart: Number(minCardsToStart), systemPercentage: Number(systemPercentage), ballCalloutSpeed: Number(ballCalloutSpeed),
       referralBonusAmount: referralBonusAmount !== undefined ? Number(referralBonusAmount) : (data.settings.referralBonusAmount || 20),
@@ -172,7 +169,16 @@ export const db = {
     Object.values(data.activeRoundCards).forEach((arr: any) => { count += arr.length; });
     return count;
   },
-  addHouseProfit: (amount: number) => { const data = readDb(); data.houseProfit += amount; writeDb(data); },
+  
+  // 🚨 STRICT NUMBER FIX: Guarantees House Profit is never saved as NaN or a string 🚨
+  addHouseProfit: (amount: number) => { 
+    const data = readDb(); 
+    const safeCurrent = Number(data.houseProfit) || 0;
+    const safeAmount = Number(amount) || 0;
+    data.houseProfit = safeCurrent + safeAmount; 
+    writeDb(data); 
+  },
+
   saveChatId: (chatId: number) => {
     const data = readDb(); if (!data.telegramChatIds) data.telegramChatIds = [];
     if (!data.telegramChatIds.includes(chatId)) { data.telegramChatIds.push(chatId); writeDb(data); }
@@ -188,6 +194,6 @@ export const db = {
         else if (tx.type === 'WITHDRAW') { withAll += Number(tx.amount); if (isToday) withToday += Number(tx.amount); }
       }
     });
-    return { totalUsers, depToday, withToday, depAll, withAll, houseProfit: data.houseProfit };
+    return { totalUsers, depToday, withToday, depAll, withAll, houseProfit: Number(data.houseProfit) || 0 };
   }
 };
