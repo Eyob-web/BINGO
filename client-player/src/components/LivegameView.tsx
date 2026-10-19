@@ -1,38 +1,39 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Crown, Check, Volume2, VolumeX } from 'lucide-react';
-import { numberToAmharicPhonetic } from '../utils/amharicNumbers';
 
 interface LiveGameViewProps {
   drawnNumbers: number[]; 
   lastBall: number | null; 
   myCards: { cardId: number; grid: number[][] }[]; 
   onBingoWin: (winningCards: number[]) => void;
-  totalPool?: number; 
+  totalPool?: number;
 }
 
 const checkBingo = (grid: number[][], drawn: Set<number>) => {
-  for(let i=0; i<5; i++) {
+  for (let i = 0; i < 5; i++) {
     let rowWin = true, colWin = true;
-    for(let j=0; j<5; j++) {
-      if(i===2 && j===2) continue;
-      if(!drawn.has(grid[i][j])) rowWin = false;
-      if(!drawn.has(grid[j][i])) colWin = false;
+    for (let j = 0; j < 5; j++) {
+      if (i === 2 && j === 2) continue;
+      if (!drawn.has(grid[i][j])) rowWin = false;
+      if (!drawn.has(grid[j][i])) colWin = false;
     }
-    if(rowWin || colWin) return true;
+    if (rowWin || colWin) return true;
   }
   let d1 = true, d2 = true;
-  for(let i=0; i<5; i++) {
-    if(i===2) continue;
-    if(!drawn.has(grid[i][i])) d1 = false;
-    if(!drawn.has(grid[i][4-i])) d2 = false;
+  for (let i = 0; i < 5; i++) {
+    if (i === 2) continue;
+    if (!drawn.has(grid[i][i])) d1 = false;
+    if (!drawn.has(grid[i][4 - i])) d2 = false;
   }
   return d1 || d2;
-}
+};
 
 export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBall, myCards, onBingoWin, totalPool }) => {
-  const [isAudioMuted, setIsAudioMuted] = useState(true); 
+  // Unmuted by default so audio plays automatically
+  const [isAudioMuted, setIsAudioMuted] = useState(false);
   const announcedBallsRef = useRef<Set<number>>(new Set());
   const winClaimedRef = useRef(false);
+  const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const drawnSet = new Set(drawnNumbers);
 
   const getBallLetter = (n: number | null) => {
@@ -48,44 +49,70 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
     if (winClaimedRef.current) return;
     const winningCards: number[] = [];
     for (const card of myCards) {
-       if (checkBingo(card.grid, drawnSet)) winningCards.push(card.cardId);
+      if (checkBingo(card.grid, drawnSet)) winningCards.push(card.cardId);
     }
     if (winningCards.length > 0) {
-       winClaimedRef.current = true;
-       onBingoWin(winningCards);
+      winClaimedRef.current = true;
+      onBingoWin(winningCards);
     }
   }, [drawnNumbers, myCards, onBingoWin]);
 
+  // Sequential audio player: Plays the Letter MP3 first, then the Number MP3
   useEffect(() => {
     if (!lastBall || isAudioMuted) return;
     if (announcedBallsRef.current.has(lastBall)) return;
     announcedBallsRef.current.add(lastBall);
 
     const letter = getBallLetter(lastBall);
-    const phoneticNumber = numberToAmharicPhonetic(lastBall);
 
     try {
-      if ('speechSynthesis' in window) {
-         window.speechSynthesis.cancel(); 
+      if (currentAudioRef.current) {
+        currentAudioRef.current.pause();
+        currentAudioRef.current.currentTime = 0;
       }
 
-      const audio = new Audio(`/audio/${lastBall}.mp3`);
-      const playPromise = audio.play();
+      const letterAudio = new Audio(`/audio/${letter}.mp3`);
+      const numberAudio = new Audio(`/audio/${lastBall}.mp3`);
 
-      if (playPromise !== undefined) {
-         playPromise.catch((err) => {
-            console.warn("Browser blocked audio playback:", err);
-            if ('speechSynthesis' in window) {
-               const fallbackMsg = new SpeechSynthesisUtterance(`${letter} ${phoneticNumber}`);
-               fallbackMsg.lang = 'en-US';
-               window.speechSynthesis.speak(fallbackMsg);
-            }
-         });
-      }
+      currentAudioRef.current = letterAudio;
+
+      let numberTriggered = false;
+      const playNumber = () => {
+        if (numberTriggered) return;
+        numberTriggered = true;
+        currentAudioRef.current = numberAudio;
+        numberAudio.play().catch(() => {});
+      };
+
+      letterAudio.onended = () => {
+        playNumber();
+      };
+
+      // Fallback transition if onended is delayed
+      const fallbackTimer = setTimeout(() => {
+        playNumber();
+      }, 700);
+
+      letterAudio.play().catch(() => {
+        clearTimeout(fallbackTimer);
+        playNumber();
+      });
     } catch (err) {}
+
+    return () => {
+      if (currentAudioRef.current) {
+        currentAudioRef.current.pause();
+      }
+    };
   }, [lastBall, isAudioMuted]);
 
-  const columns = [{ label: 'B', color: 'text-blue-400' }, { label: 'I', color: 'text-purple-400' }, { label: 'N', color: 'text-pink-400' }, { label: 'G', color: 'text-[#10B981]' }, { label: 'O', color: 'text-[#F59E0B]' }];
+  const columns = [
+    { label: 'B', color: 'text-blue-400' },
+    { label: 'I', color: 'text-purple-400' },
+    { label: 'N', color: 'text-pink-400' },
+    { label: 'G', color: 'text-[#10B981]' },
+    { label: 'O', color: 'text-[#F59E0B]' }
+  ];
   const cardCount = myCards.length;
   const isQuad = cardCount >= 3;
 
@@ -104,17 +131,22 @@ export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBa
         </div>
 
         <div className="flex items-center space-x-3">
-          {/* 🚨 FIX: Actually renders the totalPool prop you passed in to clear the TS error */}
           {totalPool !== undefined && (
             <div className="flex flex-col items-end">
               <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider">Possible Win</span>
-              <span className="text-xs font-black text-emerald-400 font-mono">{totalPool.toFixed(2)}</span>
+              <span className="text-xs font-black text-emerald-400 font-mono">{Number(totalPool).toFixed(2)}</span>
             </div>
           )}
-          
-          <button onClick={() => setIsAudioMuted(!isAudioMuted)} className={`p-1.5 rounded-lg transition-colors ${isAudioMuted ? 'bg-red-500/20 animate-pulse' : 'bg-[#182132]'}`}>
-            {isAudioMuted ? <VolumeX className="w-4 h-4 text-red-400" /> : <Volume2 className="w-4 h-4 text-[#10B981]" />}
-          </button>
+
+          <div className="flex items-center space-x-1.5">
+            <span className="text-[10px] text-gray-400 font-semibold">{drawnNumbers.length}/75</span>
+            <button 
+              onClick={() => setIsAudioMuted(!isAudioMuted)} 
+              className={`p-1.5 rounded-lg transition-colors ${isAudioMuted ? 'bg-red-500/20 text-red-400' : 'bg-[#182132] text-[#10B981]'}`}
+            >
+              {isAudioMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+            </button>
+          </div>
         </div>
       </div>
 

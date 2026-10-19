@@ -77,15 +77,31 @@ export default function App() {
     }
   }, [user]);
 
+  // Audio primer: Unlocks HTML5 audio on mobile Telegram WebView on first user gesture
   useEffect(() => {
     const unlockAudio = () => {
-      const audioEl = document.getElementById('global-audio-player') as HTMLAudioElement;
-      if (audioEl) { audioEl.play().then(() => audioEl.pause()).catch(() => {}); }
-      if ('speechSynthesis' in window) { const silentMsg = new SpeechSynthesisUtterance(''); silentMsg.volume = 0; window.speechSynthesis.speak(silentMsg); }
-      document.removeEventListener('click', unlockAudio); document.removeEventListener('touchstart', unlockAudio);
+      try {
+        const dummyAudio = new Audio('data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA');
+        dummyAudio.play().then(() => dummyAudio.pause()).catch(() => {});
+      } catch (e) {}
+
+      if ('speechSynthesis' in window) { 
+        try {
+          const silentMsg = new SpeechSynthesisUtterance(''); 
+          silentMsg.volume = 0; 
+          window.speechSynthesis.speak(silentMsg);
+        } catch (e) {}
+      }
+      document.removeEventListener('click', unlockAudio); 
+      document.removeEventListener('touchstart', unlockAudio);
     };
-    document.addEventListener('click', unlockAudio); document.addEventListener('touchstart', unlockAudio);
-    return () => { document.removeEventListener('click', unlockAudio); document.removeEventListener('touchstart', unlockAudio); };
+
+    document.addEventListener('click', unlockAudio); 
+    document.addEventListener('touchstart', unlockAudio);
+    return () => { 
+      document.removeEventListener('click', unlockAudio); 
+      document.removeEventListener('touchstart', unlockAudio); 
+    };
   }, []);
 
   useEffect(() => {
@@ -95,8 +111,14 @@ export default function App() {
     setUser({ ...u, username: validName, display_name: validName });
   }, []);
 
+  // Win Audio: Uses /audio/win.mp3 on both mobile and web
   useEffect(() => {
     if (gameStatus === 'ENDED') {
+      try {
+        const winAudio = new Audio('/audio/win.mp3');
+        winAudio.play().catch(() => {});
+      } catch (e) {}
+
       try {
         if ('speechSynthesis' in window) {
           window.speechSynthesis.cancel();
@@ -135,7 +157,6 @@ export default function App() {
           } else if (type === 'ROOM_CONFIG_UPDATED') {
             setCardPrice(data.cardPrice || 10); setLobbyTime(data.remainingTime || 0);
             
-          // 🚨 TIMER FIX: Listens for both TICK events just in case, ensuring the clock NEVER freezes.
           } else if (type === 'LOBBY_TICK' || type === 'TIMER_TICK') {
             setLobbyTime(data.remainingTime || 0); setGameStatus(data.status || 'LOBBY');
             
