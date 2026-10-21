@@ -19,6 +19,9 @@ export class BingoRoom {
   public remainingTime: number = 60;
   public drawnNumbers: number[] = [];
   
+  // Tracks whether each card was purchased with 'MAIN' cash or 'BONUS' balance
+  public cardFunding: Map<number, 'MAIN' | 'BONUS'> = new Map();
+
   private drawPile: number[] = [];
   private timer: NodeJS.Timeout | null = null;
   private gameInterval: NodeJS.Timeout | null = null;
@@ -33,6 +36,7 @@ export class BingoRoom {
     this.startLobbyTimer();
   }
 
+  // Calculates the exact Net Win for players (gross pool minus house cut)
   public getPrizePool(): number {
     const takePercentage = db.getSettings().systemPercentage || 0;
     return this.totalPool * (1 - (takePercentage / 100));
@@ -60,7 +64,21 @@ export class BingoRoom {
     const selectedCards = db.getActiveCards(userId);
     this.connectedClients.set(userId, { userId, username, ws, selectedCards });
     if (ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'ROOM_STATE', data: { status: this.status, remainingTime: this.remainingTime, cardPrice: this.cardPrice, totalPool: this.totalPool, prizePool: this.getPrizePool(), selectedCards, takenCards: this.getAllTakenCards(), drawnNumbers: this.drawnNumbers, balance } }));
+      const netWin = this.getPrizePool();
+      ws.send(JSON.stringify({ 
+        type: 'ROOM_STATE', 
+        data: { 
+          status: this.status, 
+          remainingTime: this.remainingTime, 
+          cardPrice: this.cardPrice, 
+          totalPool: netWin, 
+          prizePool: netWin, 
+          selectedCards, 
+          takenCards: this.getAllTakenCards(), 
+          drawnNumbers: this.drawnNumbers, 
+          balance 
+        } 
+      }));
     }
     this.broadcastPlayerList();
   }
@@ -70,39 +88,133 @@ export class BingoRoom {
     this.broadcastPlayerList();
   }
 
-  // 🚨 FIX: Added `walletType` parameter to satisfy server.ts, while maintaining the Strict Number Undo logic!
   public handleSelectCard(userId: string, cardId: number | string, walletType: string = 'MAIN'): { success: boolean; error?: string } {
     const player = this.connectedClients.get(userId);
     if (!player) return { success: false, error: 'Session not found. Please reload.' };
     if (this.status !== 'LOBBY') return { success: false, error: 'Round in progress!' };
 
-    const currentBalance = db.getBalance(userId);
-    let cards = db.getActiveCards(userId) || [];
-    
     const targetCardId = Number(cardId);
+    let cards = db.getActiveCards(userId) || [];
     const cardIndex = cards.findIndex(c => Number(c) === targetCardId);
-    let updatedBalance = currentBalance;
 
+    // --- UNDO / REFUND ---
     if (cardIndex > -1) {
       cards.splice(cardIndex, 1);
-      updatedBalance = currentBalance + this.cardPrice;
-      this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
-    } else {
-      if (cards.length >= 4) return { success: false, error: 'Maximum 4 cards allowed per player!' };
-      if (currentBalance < this.cardPrice) return { success: false, error: 'Insufficient balance!' };
-      if (this.getAllTakenCards().map(Number).includes(targetCardId)) return { success: false, error: 'Card already taken!' };
+      const fundedBy = this.cardFunding.get(targetCardId) || 'MAIN';
+      this.cardFunding.delete(targetCardId);
 
-      updatedBalance = currentBalance - this.cardPrice;
-      cards.push(targetCardId);
-      this.totalPool += this.cardPrice;
+      if (fundedBy === 'BONUS') {
+        db.setBonusBalance(userId, db.getBonusBalance(userId) + this.cardPrice);
+      } else {
+        db.setBalance(userId, db.getBalance(userId) + this.cardPrice);
+      }
+
+      this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
+      db.setActiveCards(userId, cards);
+      player.selectedCards = cards;
+
+      const netWin = this.getPrizePool();
+      const updatedMain = db.getBalance(userId);
+      const updatedBonus = db.getBonusBalance(userId);
+
+      if (player.ws.readyState === WebSocket.OPEN) {
+        player.ws.send(JSON.stringify({ 
+          type: 'CARD_SELECTION_UPDATED', 
+          data: { 
+            selectedCards: cards, 
+            balance: updatedMain, 
+            mainBalance: updatedMain,
+            bonusBalance: updatedBonus,
+            totalPool: netWin, 
+            prizePool: netWin, 
+            takenCards: this.getAllTakenCards() 
+          } 
+        }));
+        player.ws.send(JSON.stringify({
+          type: 'BALANCE_UPDATED',
+          data: { balance: updatedMain, mainBalance: updatedMain, bonusBalance: updatedBonus }
+        }));
+      }
+
+      this.broadcast({ type: 'POOL_UPDATED', data: { totalPool: netWin, prizePool: netWin, takenCards: this.getAllTakenCards() } });
+      this.broadcastPlayerList();
+      return { success: true };
     }
 
-    db.setBalance(userId, updatedBalance);
+    // --- PURCHASE ---
+    if (cards.length >= 4) return { success: false, error: 'Maximum 4 cards allowed per player!' };
+    if (this.getAllTakenCards().map(Number).includes(targetCardId)) return { success: false, error: 'Card already taken!' };
+
+    const mainBal = db.getBalance(userId);
+    const bonusBal = db.getBonusBalance(userId);
+    let fundedBy: 'MAIN' | 'BONUS' = 'MAIN';
+
+    if (walletType === 'BONUS') {
+      if (bonusBal < this.cardPrice) {
+        return { success: false, error: 'Insufficient bonus balance!' };
+      }
+      fundedBy = 'BONUS';
+      db.setBonusBalance(userId, bonusBal - this.cardPrice);
+
+      if (typeof db.addWageringProgress === 'function') {
+        const { unlocked, unlockedAmount } = db.addWageringProgress(userId, this.cardPrice);
+        if (unlocked && player.ws.readyState === WebSocket.OPEN) {
+          player.ws.send(JSON.stringify({
+            type: 'WAGERING_UNLOCKED',
+            data: {
+              message: `🎉 Milestone reached! ${unlockedAmount} ETB bonus transferred to Cash Balance.`,
+              newMainBalance: db.getBalance(userId),
+              newBonusBalance: db.getBonusBalance(userId)
+            }
+          }));
+        }
+      }
+    } else {
+      if (mainBal < this.cardPrice) return { success: false, error: 'Insufficient balance!' };
+      fundedBy = 'MAIN';
+      db.setBalance(userId, mainBal - this.cardPrice);
+    }
+
+    this.cardFunding.set(targetCardId, fundedBy);
+    cards.push(targetCardId);
+    this.totalPool += this.cardPrice;
+
     db.setActiveCards(userId, cards);
     player.selectedCards = cards;
 
-    if (player.ws.readyState === WebSocket.OPEN) player.ws.send(JSON.stringify({ type: 'CARD_SELECTION_UPDATED', data: { selectedCards: cards, balance: updatedBalance, totalPool: this.totalPool, prizePool: this.getPrizePool(), takenCards: this.getAllTakenCards() } }));
-    this.broadcast({ type: 'POOL_UPDATED', data: { totalPool: this.totalPool, prizePool: this.getPrizePool(), takenCards: this.getAllTakenCards() } });
+    const netWin = this.getPrizePool();
+    const updatedMain = db.getBalance(userId);
+    const updatedBonus = db.getBonusBalance(userId);
+
+    if (player.ws.readyState === WebSocket.OPEN) {
+      player.ws.send(JSON.stringify({ 
+        type: 'CARD_PURCHASED', 
+        data: { 
+          cardId: targetCardId, 
+          fundedBy, 
+          mainBalance: updatedMain, 
+          bonusBalance: updatedBonus 
+        } 
+      }));
+      player.ws.send(JSON.stringify({ 
+        type: 'CARD_SELECTION_UPDATED', 
+        data: { 
+          selectedCards: cards, 
+          balance: updatedMain, 
+          mainBalance: updatedMain,
+          bonusBalance: updatedBonus,
+          totalPool: netWin, 
+          prizePool: netWin, 
+          takenCards: this.getAllTakenCards() 
+        } 
+      }));
+      player.ws.send(JSON.stringify({
+        type: 'BALANCE_UPDATED',
+        data: { balance: updatedMain, mainBalance: updatedMain, bonusBalance: updatedBonus }
+      }));
+    }
+
+    this.broadcast({ type: 'POOL_UPDATED', data: { totalPool: netWin, prizePool: netWin, takenCards: this.getAllTakenCards() } });
     this.broadcastPlayerList();
     return { success: true };
   }
@@ -137,16 +249,21 @@ export class BingoRoom {
     this.status = 'PLAYING';
     this.drawnNumbers = [];
     
-    this.drawPile = Array.from({length: 75}, (_, i) => i + 1);
+    this.drawPile = Array.from({ length: 75 }, (_, i) => i + 1);
     for (let i = this.drawPile.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [this.drawPile[i], this.drawPile[j]] = [this.drawPile[j], this.drawPile[i]];
+      const j = Math.floor(Math.random() * (i + 1));
+      [this.drawPile[i], this.drawPile[j]] = [this.drawPile[j], this.drawPile[i]];
     }
 
     const settings = db.getSettings();
     const calloutSpeed = settings.ballCalloutSpeed || 3000;
+    const netWin = this.getPrizePool();
 
-    this.broadcast({ type: 'GAME_STARTED', data: { totalPool: this.totalPool, prizePool: this.getPrizePool(), drawnNumbers: this.drawnNumbers } });
+    // Broadcasts the Net Win to the live game
+    this.broadcast({ 
+      type: 'GAME_STARTED', 
+      data: { totalPool: netWin, prizePool: netWin, drawnNumbers: this.drawnNumbers } 
+    });
     
     this.callNextNumber();
 
@@ -157,9 +274,9 @@ export class BingoRoom {
 
   private callNextNumber() {
     if (this.drawPile.length === 0) {
-        if (this.gameInterval) clearInterval(this.gameInterval);
-        this.resetToLobby(true);
-        return;
+      if (this.gameInterval) clearInterval(this.gameInterval);
+      this.resetToLobby(true);
+      return;
     }
     const nextNum = this.drawPile.pop()!;
     this.drawnNumbers.push(nextNum);
@@ -181,13 +298,34 @@ export class BingoRoom {
 
     db.addHouseProfit(houseCut);
     
-    const newBalance = db.getBalance(userId) + winAmount;
-    db.setBalance(userId, newBalance);
-    if (player.ws.readyState === WebSocket.OPEN) {
-      player.ws.send(JSON.stringify({ type: 'BALANCE_UPDATED', data: { balance: newBalance } }));
+    const winningCardId = winningCardIds && winningCardIds.length > 0 ? Number(winningCardIds[0]) : null;
+    const fundingSource = (winningCardId !== null ? this.cardFunding.get(winningCardId) : 'MAIN') || 'MAIN';
+
+    // Credits Bonus wallet if winning card was bought with bonus, otherwise credits cash
+    if (fundingSource === 'BONUS') {
+      if (typeof db.addBonusWinnings === 'function') {
+        db.addBonusWinnings(userId, winAmount);
+      } else {
+        db.setBonusBalance(userId, db.getBonusBalance(userId) + winAmount);
+      }
+    } else {
+      db.setBalance(userId, db.getBalance(userId) + winAmount);
     }
 
-    this.broadcast({ type: 'GAME_OVER', data: { winnerName: player.username, winAmount, winningCards: winningCardIds } });
+    const updatedMain = db.getBalance(userId);
+    const updatedBonus = db.getBonusBalance(userId);
+
+    if (player.ws.readyState === WebSocket.OPEN) {
+      player.ws.send(JSON.stringify({ 
+        type: 'BALANCE_UPDATED', 
+        data: { balance: updatedMain, mainBalance: updatedMain, bonusBalance: updatedBonus } 
+      }));
+    }
+
+    this.broadcast({ 
+      type: 'GAME_OVER', 
+      data: { winnerName: player.username, winAmount, winningCards: winningCardIds } 
+    });
     setTimeout(() => this.resetToLobby(true), 8000);
   }
 
@@ -197,6 +335,7 @@ export class BingoRoom {
       this.totalPool = 0;
       this.drawnNumbers = [];
       this.drawPile = [];
+      this.cardFunding.clear();
       db.clearAllActiveCards();
       this.connectedClients.forEach(p => p.selectedCards = []);
     }
