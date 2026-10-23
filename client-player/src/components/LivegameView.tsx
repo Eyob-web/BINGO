@@ -25,7 +25,16 @@ const checkBingo = (grid: number[][], drawn: Set<number>) => {
     if (!drawn.has(grid[i][i])) d1 = false;
     if (!drawn.has(grid[i][4 - i])) d2 = false;
   }
-  return d1 || d2;
+  if (d1 || d2) return true;
+  
+    // 3. Check Four Corners
+    const cornersWin = 
+      drawn.has(grid[0][0]) && // Top-Left
+      drawn.has(grid[0][4]) && // Top-Right
+      drawn.has(grid[4][0]) && // Bottom-Left
+      drawn.has(grid[4][4]);   // Bottom-Right
+      
+    return cornersWin;
 };
 
 export const LiveGameView: React.FC<LiveGameViewProps> = ({ drawnNumbers, lastBall, myCards, onBingoWin, totalPool }) => {
