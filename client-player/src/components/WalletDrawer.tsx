@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 
-export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTab = 'DEPOSIT', paymentMethods = [] }: any) => {
+export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTab = 'DEPOSIT', paymentMethods = [], minDeposit = 20, minWithdrawal = 100 }: any) => {
   const [tab, setTab] = useState<'DEPOSIT' | 'WITHDRAW'>(initialTab);
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('');
@@ -68,11 +68,14 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
          </div>
 
          <div>
-            <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Amount (ETB)</label>
-            <input type="number" value={amount} onChange={e=>setAmount(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white font-mono text-lg mb-4 outline-none focus:border-emerald-500" placeholder="0.00" />
+            <div className="flex justify-between items-center mb-2">
+               <label className="text-xs text-gray-400 uppercase font-bold">Amount (ETB)</label>
+               <span className="text-[10px] text-amber-400 font-bold">Minimum: {tab === 'DEPOSIT' ? `${minDeposit} ETB` : `${minWithdrawal} ETB`}</span>
+            </div>
+            <input type="number" value={amount} onChange={e=>setAmount(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-3 text-white font-mono text- mb-4 outline-none focus:border-emerald-500" placeholder="ትንሹ ማስገባት ሚቻለው 20 ብር ነው ለማውጣት ደሞ 100 ነው" />
             
             <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Payment Method</label>
-            <select value={method} onChange={e=>setMethod(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white mb-4 outline-none focus:border-emerald-500">
+            <select value={method} onChange={e=>setMethod(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white mb-3 outline-none focus:border-emerald-300">
                {availableMethods.length > 0 ? (
                  availableMethods.map((m: any, idx: number) => (
                    <option key={idx} value={String(m.provider || '')}>{String(m.provider || 'Unknown')}</option>
@@ -87,7 +90,9 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
                 {selectedMethodObj && (
                   <div className="mb-6">
                     <p className="text-[10.5px] text-blue-400 font-bold mb-2 bg-blue-500/10 p-2.5 rounded-lg border border-blue-500/20 leading-relaxed">
-                      💡 Transfer the exact amount to the account below, then enter your Ref ID and upload the receipt to verify.
+                      💡 Transfer exact amount, then enter your Ref ID or upload receipt below. 
+                      <span className="text-amber-400">(Either Ref ID or Screenshot is required)</span>
+                      <br/><span className ="text-[12.5px] text-red-400"> # ብር ካስገባቹ በሁአላ message Copy አርጋቹ አስገቡ ከታች</span>
                     </p>
                     <div className="bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 relative flex flex-col justify-center">
                        <span className="text-[10px] text-gray-500 uppercase font-bold">Account Name: <span className="text-white ml-1">{selectedMethodObj.accountName || 'Admin'}</span></span>
@@ -104,13 +109,13 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
                   </div>
                 )}
 
-                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Transaction Ref (ID)</label>
+                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Transaction Ref (ID) <span className="text-gray-500 font-normal">(Optional if screenshot uploaded)</span></label>
                 <input type="text" value={txRef} onChange={e=>setTxRef(e.target.value)} className="w-full bg-[#0A0D14] border border-[#1E293B] rounded-xl p-4 text-white font-mono text-sm mb-4 outline-none focus:border-emerald-500" placeholder="e.g. 7FT39K..." />
 
-                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Upload Proof (Screenshot)</label>
+                <label className="text-xs text-gray-400 uppercase font-bold mb-2 block">Upload Proof (Screenshot) <span className="text-gray-500 font-normal">(Optional if Ref ID provided)</span></label>
                 <div className="relative w-full bg-[#0A0D14] border border-dashed border-[#1E293B] rounded-xl p-6 flex flex-col items-center justify-center mb-6 overflow-hidden hover:bg-[#1E293B] transition-colors">
                   <svg className="w-8 h-8 text-gray-500 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" /></svg>
-                  <span className="text-xs font-bold text-gray-500">{screenshot ? "Image Selected - Ready to Submit" : "Tap here to upload receipt"}</span>
+                  <span className="text-xs font-bold text-gray-500">{screenshot ? "✅ Image Selected - Ready to Submit" : "Tap here to upload receipt"}</span>
                   <input type="file" accept="image/*" onChange={handleFileChange} className="absolute inset-0 opacity-0 w-full h-full cursor-pointer" />
                 </div>
               </>
@@ -125,16 +130,26 @@ export const WalletDrawer = ({ isOpen, onClose, onDeposit, onWithdraw, initialTa
             )}
 
             <button onClick={() => {
-               // 🚨 FIX: Payment validation check added here 🚨
                if (!method || method === '') return alert("Please select a valid Payment Method from the dropdown first!");
+               const numAmount = Number(amount);
+               if (!numAmount || numAmount <= 0) return alert("Please enter a valid amount!");
                
                if(tab === 'DEPOSIT') {
-                 if (!txRef) return alert("Transaction Ref is required!");
-                 onDeposit(Number(amount), method, txRef, screenshot);
+                 if (numAmount < Number(minDeposit)) {
+                   return alert(`Minimum deposit amount is ${minDeposit} ETB.`);
+                 }
+                 // 🚨 STRICT VALIDATION: Must have either Transaction ID or Screenshot 🚨
+                 if (!txRef.trim() && !screenshot) {
+                   return alert("Strict Verification Required: You must provide either a Transaction ID or upload a Payment Screenshot.");
+                 }
+                 onDeposit(numAmount, method, txRef, screenshot);
                } else {
+                 if (numAmount < Number(minWithdrawal)) {
+                   return alert(`Minimum withdrawal amount is ${minWithdrawal} ETB.`);
+                 }
                  if (!withdrawAccountName || !withdrawAccountNumber) return alert("Both Account Name and Number are required!");
                  const formattedDetails = `${withdrawAccountName} - ${withdrawAccountNumber}`;
-                 onWithdraw(Number(amount), method, formattedDetails);
+                 onWithdraw(numAmount, method, formattedDetails);
                }
                
                setAmount(''); setTxRef(''); setScreenshot(undefined); setWithdrawAccountName(''); setWithdrawAccountNumber('');
