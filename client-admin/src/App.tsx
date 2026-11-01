@@ -5,8 +5,8 @@ import {
   Search, Bell, Eye
 } from 'lucide-react';
 
-//const API_BASE = 'https://hagere-bingo-server.onrender.com';
-const API_BASE = 'http://localhost:4000';
+const API_BASE = 'https://hagere-bingo-server.onrender.com';
+// const API_BASE = 'http://localhost:4000';
 const getTodayDateString = () => {
   const now = new Date();
   const year = now.getFullYear();
