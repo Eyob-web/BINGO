@@ -5,8 +5,10 @@ import {
   Search, Bell, Eye
 } from 'lucide-react';
 
+// Use Render URL in production or localhost:4000 locally
 const API_BASE = 'https://hagere-bingo-server.onrender.com';
 // const API_BASE = 'http://localhost:4000';
+
 const getTodayDateString = () => {
   const now = new Date();
   const year = now.getFullYear();
@@ -26,7 +28,6 @@ const toLocalDateKey = (isoString: string) => {
 };
 
 export default function AdminApp() {
-  // --- SECURITY WALL STATE ---
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState(false);
@@ -57,12 +58,10 @@ export default function AdminApp() {
   const [history, setHistory] = useState<any[]>([]);
   const [paymentAccounts, setPaymentAccounts] = useState<any[]>([]);
 
-  // UPDATE 2: DATE FILTER STATES (Default to 1 Day = Today)
   const [dashboardDate, setDashboardDate] = useState<string>(getTodayDateString());
   const [historyDate, setHistoryDate] = useState<string>(getTodayDateString());
   const [historyTypeFilter, setHistoryTypeFilter] = useState<'ALL' | 'DEPOSIT' | 'WITHDRAW'>('ALL');
 
-  // UPDATE 2: USER MANAGEMENT & FILTERING STATES
   const [userSearch, setUserSearch] = useState('');
   const [userFilter, setUserFilter] = useState<'ALL' | 'ONLINE' | 'HAS_BALANCE' | 'HAS_BONUS'>('ALL');
   const [editingUser, setEditingUser] = useState<any | null>(null);
@@ -72,24 +71,22 @@ export default function AdminApp() {
   const [manualMainBal, setManualMainBal] = useState('');
   const [manualBonusBal, setManualBonusBal] = useState('');
 
-  // CASHIER SCREENSHOT PREVIEW MODAL
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
-  // GAME VARIABLES
-  const [lobbyDuration, setLobbyDuration] = useState<string | number>('');
-  const [stakePerCard, setStakePerCard] = useState<string | number>('');
-  const [minCards, setMinCards] = useState<string | number>('');
-  const [systemPercentage, setSystemPercentage] = useState<string | number>('');
-  const [ballCalloutSpeed, setBallCalloutSpeed] = useState<string | number>('');
-
-  // WAGERING VARIABLES
-  const [referralBonus, setReferralBonus] = useState<string | number>('');
-  const [wageringMultiplier, setWageringMultiplier] = useState<string | number>('');
+  // GAME & CASHIER LIMIT VARIABLES
+  const [lobbyDuration, setLobbyDuration] = useState<string | number>(60);
+  const [stakePerCard, setStakePerCard] = useState<string | number>(10);
+  const [minCards, setMinCards] = useState<string | number>(2);
+  const [systemPercentage, setSystemPercentage] = useState<string | number>(10);
+  const [ballCalloutSpeed, setBallCalloutSpeed] = useState<string | number>(3);
+  const [referralBonus, setReferralBonus] = useState<string | number>(20);
+  const [wageringMultiplier, setWageringMultiplier] = useState<string | number>(3);
+  const [minDeposit, setMinDeposit] = useState<string | number>(50);
+  const [minWithdrawal, setMinWithdrawal] = useState<string | number>(100);
 
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
   const [accForm, setAccForm] = useState({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
 
-  // LOGIN HANDLER
   const handleLogin = (e: React.FormEvent) => {
     e.preventDefault();
     if (passwordInput === 'EyobAdmin') {
@@ -111,6 +108,8 @@ export default function AdminApp() {
       setBallCalloutSpeed((d.ballCalloutSpeed || 3000) / 1000);
       setReferralBonus(d.referralBonusAmount || 20);
       setWageringMultiplier(d.wageringMultiplier || 3);
+      setMinDeposit(d.minDeposit ?? 50);
+      setMinWithdrawal(d.minWithdrawal ?? 100);
     } catch (e) {}
   };
 
@@ -128,7 +127,7 @@ export default function AdminApp() {
       setPlayers(p.players || []);
       setAllUsers(u.users || []);
       setTransactions(t.transactions || []);
-      setHistory(h.transactions || []);
+      setHistory((h.transactions || []).filter((tx: any) => tx.status === 'APPROVED'));
       setPaymentAccounts(pay.accounts || []);
     } catch (e) {}
   };
@@ -142,7 +141,6 @@ export default function AdminApp() {
     }
   }, [isAuthenticated]);
 
-  // --- UPDATE 2: 1-DAY ANALYTICS COMPUTATION BY SELECTED CALENDAR DATE ---
   const dashboardDayMetrics = useMemo(() => {
     const todayStr = getTodayDateString();
     const isToday = dashboardDate === todayStr;
@@ -175,10 +173,11 @@ export default function AdminApp() {
     };
   }, [dashboardDate, history, stats]);
 
-  // --- UPDATE 2: 1-DAY HISTORY FILTERING BY SELECTED CALENDAR DATE ---
+  // History strictly shows only APPROVED transactions
   const filteredHistory = useMemo(() => {
     return history
       .filter(tx => {
+        if (tx.status !== 'APPROVED') return false;
         const matchesDate = !historyDate || toLocalDateKey(tx.createdAt) === historyDate;
         const matchesType = historyTypeFilter === 'ALL' || tx.type === historyTypeFilter;
         return matchesDate && matchesType;
@@ -186,7 +185,6 @@ export default function AdminApp() {
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   }, [history, historyDate, historyTypeFilter]);
 
-  // --- UPDATE 2: USER MANAGEMENT MERGE & FILTERING ---
   const filteredUsers = useMemo(() => {
     const map = new Map<string, any>();
     allUsers.forEach(u => map.set(String(u.id), u));
@@ -221,12 +219,10 @@ export default function AdminApp() {
       .sort((a, b) => Number(b.balance || 0) - Number(a.balance || 0));
   }, [allUsers, players, userSearch, userFilter]);
 
-  // PENDING NOTIFICATION COUNTS
   const pendingDepositsCount = transactions.filter(t => t.type === 'DEPOSIT').length;
   const pendingWithdrawsCount = transactions.filter(t => t.type === 'WITHDRAW').length;
   const totalPendingCount = transactions.length;
 
-  // ONE-CLICK SYSTEM AUTO-WIN TOGGLE
   const handleToggleSystemWin = async () => {
     try {
       const nextState = !stats.systemWinEnabled;
@@ -247,7 +243,6 @@ export default function AdminApp() {
     } catch (e) {}
   };
 
-  // SAVE USER BALANCE UPDATE
   const handleUpdateUserBalance = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
@@ -265,7 +260,6 @@ export default function AdminApp() {
     loadLiveStats();
   };
 
-  // DIRECT MANUAL BALANCE UPDATE BY USER ID
   const handleDirectBalanceUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!manualUserId.trim()) return;
@@ -299,6 +293,8 @@ export default function AdminApp() {
         ballCalloutSpeed: Number(ballCalloutSpeed) * 1000,
         referralBonusAmount: Number(referralBonus),
         wageringMultiplier: Number(wageringMultiplier),
+        minDeposit: Number(minDeposit),
+        minWithdrawal: Number(minWithdrawal),
         systemWinEnabled: stats.systemWinEnabled
       })
     });
@@ -319,7 +315,6 @@ export default function AdminApp() {
   const handleDelete = async (id: string) => { if (confirm('Delete?')) { await fetch(`${API_BASE}/api/admin/payment-methods/${id}`, { method: 'DELETE' }); loadLiveStats(); } };
   const handleTx = async (id: string, action: string) => { await fetch(`${API_BASE}/api/admin/transactions/${id}/${action}`, { method: 'POST' }); loadLiveStats(); };
 
-  // --- RENDER SECURITY WALL ---
   if (!isAuthenticated) {
     return (
       <div className="min-h-screen bg-[#0A0D14] flex items-center justify-center p-6 font-sans">
@@ -350,12 +345,11 @@ export default function AdminApp() {
 
   const isTenthGameAuto = (stats.gamesPlayedCount || 0) > 0 && (stats.gamesPlayedCount || 0) % 10 === 0;
 
-  // --- RENDER ADMIN DASHBOARD ---
   return (
     <div className="min-h-screen bg-[#0A0D14] text-white p-6 font-sans">
       <div className="max-w-6xl mx-auto space-y-6">
 
-        {/* TOP HEADER & NAVIGATION WITH RED ALERT BADGES */}
+        {/* TOP HEADER & NAVIGATION */}
         <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] flex flex-wrap gap-4 justify-between items-center shadow-lg">
           <div className="flex items-center space-x-3">
             <h1 className="text-xl font-black text-amber-400 tracking-wider">GOJJO BINGO COMMAND</h1>
@@ -396,8 +390,6 @@ export default function AdminApp() {
         {/* DASHBOARD TAB */}
         {activeTab === 'DASHBOARD' && (
           <div className="space-y-6">
-
-            {/* SYSTEM AUTO-WIN LIVE CONTROL BANNER */}
             <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-4 transition-colors ${stats.systemWinEnabled || isTenthGameAuto ? 'bg-amber-500/10 border-amber-500/50' : 'bg-[#111726] border-[#1E293B]'}`}>
               <div className="flex items-center space-x-3">
                 <div className={`p-2.5 rounded-xl ${stats.systemWinEnabled || isTenthGameAuto ? 'bg-amber-500 text-black' : 'bg-[#0E131F] text-gray-400'}`}>
@@ -411,7 +403,7 @@ export default function AdminApp() {
                     </span>
                   </div>
                   <p className="text-xs text-gray-400 mt-0.5">
-                    Games Played: <strong className="text-white font-mono">{stats.gamesPlayedCount || 0}</strong> • Automatically claims 100% pool for House Profit when ON or on every 10th game.
+                    Games Played: <strong className="text-white font-mono">{stats.gamesPlayedCount || 0}</strong> • Bot takes a real card, adds to Pot & Net Win, and wins the round.
                   </p>
                 </div>
               </div>
@@ -428,7 +420,6 @@ export default function AdminApp() {
               </button>
             </div>
 
-            {/* UPDATE 2: 1-DAY ANALYTICS FILTER BAR */}
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] flex flex-wrap items-center justify-between gap-4">
               <div className="flex items-center space-x-2">
                 <Calendar className="w-4 h-4 text-amber-400" />
@@ -454,7 +445,6 @@ export default function AdminApp() {
               </div>
             </div>
 
-            {/* THE BIG THREE FINANCIAL TRACKERS (1-DAY VIEW BY DEFAULT + ALL-TIME SUBTITLE) */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="bg-gradient-to-br from-[#111726] to-[#0A0D14] p-5 rounded-xl border border-emerald-500/30 shadow-lg">
                 <div className="flex items-center justify-between text-emerald-400 mb-2">
@@ -505,7 +495,6 @@ export default function AdminApp() {
               </div>
             </div>
 
-            {/* LIVE GAME STATS */}
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
               <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-emerald-400"><Users className="w-4 h-4" /><span className="text-[10px] font-bold uppercase tracking-wider">Active Players</span></div><p className="text-xl font-black mt-2">{stats.activePlayers}</p></div>
               <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-amber-400"><DollarSign className="w-4 h-4" /><span className="text-[10px] font-bold uppercase tracking-wider">Current Pot</span></div><p className="text-xl font-black mt-2">{stats.totalPool} ETB</p></div>
@@ -513,7 +502,6 @@ export default function AdminApp() {
               <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-purple-400"><Wallet className="w-4 h-4" /><span className="text-[10px] font-bold uppercase tracking-wider">Registered Users</span></div><p className="text-xl font-black mt-2">{stats.totalUsers || filteredUsers.length}</p></div>
             </div>
 
-            {/* LIVE ROOM PLAYERS */}
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
               <div className="flex items-center justify-between mb-3">
                 <h2 className="text-sm font-black text-gray-300 uppercase tracking-widest">Live Connected Players</h2>
@@ -565,10 +553,9 @@ export default function AdminApp() {
           </div>
         )}
 
-        {/* UPDATE 2: USER MANAGEMENT & FILTERING TAB */}
+        {/* USERS TAB */}
         {activeTab === 'USERS' && (
           <div className="space-y-6">
-            {/* DIRECT BALANCE ADJUSTMENT BY USER ID */}
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
               <h2 className="text-xs font-black text-amber-400 uppercase tracking-widest mb-3">Quick Balance Update by Telegram User ID</h2>
               <form onSubmit={handleDirectBalanceUpdate} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
@@ -604,7 +591,6 @@ export default function AdminApp() {
               </form>
             </div>
 
-            {/* SEARCH & FILTER BAR */}
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="relative flex-1 min-w-[220px]">
@@ -688,7 +674,7 @@ export default function AdminApp() {
           </div>
         )}
 
-        {/* CASHIER TAB WITH UNREAD BADGES & SCREENSHOT VIEWER */}
+        {/* CASHIER TAB */}
         {activeTab === 'CASHIER' && (
           <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
             <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
@@ -729,7 +715,7 @@ export default function AdminApp() {
                   </div>
                   <div className="flex flex-col space-y-2">
                     <button onClick={() => handleTx(tx.id, 'approve')} className="px-6 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-black rounded-lg transition-transform active:scale-95 shadow-lg shadow-emerald-500/20">APPROVE</button>
-                    <button onClick={() => handleTx(tx.id, 'reject')} className="px-6 py-2 bg-[#1E293B] hover:bg-red-500 hover:text-white text-gray-400 font-bold rounded-lg transition-transform active:scale-95">REJECT</button>
+                    <button onClick={() => handleTx(tx.id, 'reject')} className="px-6 py-2 bg-[#1E293B] hover:bg-red-500 hover:text-white text-gray-400 font-bold rounded-lg transition-transform active:scale-95">REJECT & DELETE</button>
                   </div>
                 </div>
               ))}
@@ -743,16 +729,16 @@ export default function AdminApp() {
           </div>
         )}
 
-        {/* UPDATE 2: 1-DAY HISTORY & CALENDAR FILTER TAB */}
+        {/* HISTORY TAB (ACCEPTED TRANSACTIONS ONLY) */}
         {activeTab === 'HISTORY' && (
           <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E293B] pb-4">
               <div>
                 <h2 className="text-sm font-black text-gray-200 uppercase tracking-widest">
-                  Daily Transaction History ({historyDate === getTodayDateString() ? 'Today' : historyDate})
+                  Approved Transaction History ({historyDate === getTodayDateString() ? 'Today' : historyDate})
                 </h2>
                 <p className="text-[11px] text-gray-400 mt-0.5">
-                  Showing {filteredHistory.length} record(s) for the selected date.
+                  Showing {filteredHistory.length} accepted record(s) (Rejected requests are discarded to save DB storage).
                 </p>
               </div>
 
@@ -804,7 +790,7 @@ export default function AdminApp() {
                     <td className="p-3 text-gray-400 font-mono">{new Date(tx.createdAt).toLocaleTimeString()}</td>
                     <td className={`p-3 font-bold uppercase tracking-wider ${tx.type === 'DEPOSIT' ? 'text-emerald-400' : 'text-red-400'}`}>{tx.type}</td>
                     <td className="p-3">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${tx.status === 'APPROVED' ? 'bg-emerald-500/20 text-emerald-400' : 'bg-red-500/20 text-red-400'}`}>
+                      <span className="px-2 py-0.5 rounded text-[10px] font-black uppercase bg-emerald-500/20 text-emerald-400">
                         {tx.status}
                       </span>
                     </td>
@@ -816,7 +802,7 @@ export default function AdminApp() {
                 {filteredHistory.length === 0 && (
                   <tr>
                     <td colSpan={6} className="p-8 text-center text-gray-500 font-bold uppercase">
-                      No transactions recorded on {historyDate}.
+                      No approved transactions recorded on {historyDate}.
                     </td>
                   </tr>
                 )}
@@ -829,12 +815,25 @@ export default function AdminApp() {
         {activeTab === 'SETTINGS' && (
           <div className="space-y-6">
             <div className="bg-[#111726] p-5 rounded-xl border border-[#1E293B] shadow-lg">
-              <h2 className="text-sm font-black text-amber-400 uppercase tracking-widest mb-5 border-b border-[#1E293B] pb-3">Casino Engine & Wagering Rules</h2>
+              <h2 className="text-sm font-black text-amber-400 uppercase tracking-widest mb-5 border-b border-[#1E293B] pb-3">Casino Engine, Cashier Limits & Wagering Rules</h2>
               <form onSubmit={handleSaveSettings} className="space-y-5">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   <div className="p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-xl space-y-4">
-                    <h3 className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center"><Users className="w-4 h-4 mr-2" /> Referral Engine</h3>
-                    <div><label className="text-xs text-gray-400 mb-1 block">Referral Bonus (ETB)</label><input type="number" value={referralBonus} onChange={e => setReferralBonus(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
+                    <h3 className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center"><Wallet className="w-4 h-4 mr-2" /> Cashier Limits & Referral Engine</h3>
+                    <div className="grid grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-xs text-gray-400 mb-1 block">Min Deposit (ETB)</label>
+                        <input type="number" value={minDeposit} onChange={e => setMinDeposit(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
+                      </div>
+                      <div>
+                        <label className="text-xs text-gray-400 mb-1 block">Min Withdrawal (ETB)</label>
+                        <input type="number" value={minWithdrawal} onChange={e => setMinWithdrawal(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 mb-1 block">Referral Bonus (ETB)</label>
+                      <input type="number" value={referralBonus} onChange={e => setReferralBonus(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
+                    </div>
                     <div>
                       <label className="text-xs text-gray-400 mb-1 block">Wagering Multiplier (x)</label>
                       <input type="number" value={wageringMultiplier} onChange={e => setWageringMultiplier(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />

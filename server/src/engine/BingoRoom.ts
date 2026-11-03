@@ -35,10 +35,13 @@ export class BingoRoom {
   // Tracks whether each card was purchased with 'MAIN' cash or 'BONUS' balance
   public cardFunding: Map<number, 'MAIN' | 'BONUS'> = new Map();
 
-  // System Auto-Win & Round Tracking (In-Memory Only - No DB Schema Changes)
+  // System Auto-Win & Bot Card/Pot Tracking
   public systemWinEnabled: boolean = false;
   public gamesPlayedCount: number = 0;
   private systemWinTargetBalls: number = 15;
+  public systemBotName: string | null = null;
+  public systemBotCards: number[] = [];
+  public systemBotPoolContribution: number = 0;
 
   // Simultaneous Winner Collection Window
   private pendingWinners: Map<string, PendingWinner> = new Map();
@@ -50,39 +53,104 @@ export class BingoRoom {
 
   constructor(id: string) {
     this.id = id;
-    const settings = db.getSettings() as any;
+    const settings = (db.getSettings() || {}) as any;
     this.lobbyDuration = settings.lobbyDuration || 60;
     this.cardPrice = settings.cardPrice || 10;
     this.minCardsToStart = settings.minCardsToStart || 2;
     if (typeof settings.systemWinEnabled === 'boolean') {
       this.systemWinEnabled = settings.systemWinEnabled;
     }
-    this.totalPool = db.getAllActiveCardsCount() * this.cardPrice;
+    this.recalculatePool();
     this.startLobbyTimer();
+  }
+
+  // Checks if a player currently has a pending withdrawal request (Account Lock)
+  public hasPendingWithdrawal(userId: string): boolean {
+    const txs = db.getTransactions() || [];
+    return txs.some(
+      (t: any) =>
+        String(t.userId) === String(userId) &&
+        t.type === 'WITHDRAW' &&
+        t.status === 'PENDING'
+    );
   }
 
   // Toggle System Auto-Win from Admin Panel
   public setSystemWin(enabled: boolean) {
     this.systemWinEnabled = Boolean(enabled);
+    this.syncSystemBotParticipation();
   }
 
   // True if Admin Toggle is ON, or automatically on every 10th game
   public isSystemWinRound(): boolean {
-    return this.systemWinEnabled || (this.gamesPlayedCount > 0 && this.gamesPlayedCount % 10 === 0);
+    if (this.systemWinEnabled) return true;
+    const targetGameNumber = this.status === 'LOBBY' ? this.gamesPlayedCount + 1 : this.gamesPlayedCount;
+    return targetGameNumber > 0 && targetGameNumber % 10 === 0;
+  }
+
+  // Returns only cards taken by real connected players
+  public getRealTakenCards(): number[] {
+    const realTaken = new Set<number>();
+    this.connectedClients.forEach((p: ConnectedPlayer) => {
+      if (Array.isArray(p.selectedCards)) {
+        p.selectedCards.forEach((c: number) => realTaken.add(Number(c)));
+      }
+    });
+    return Array.from(realTaken);
+  }
+
+  // Returns all taken cards on the board (real players + system bot card)
+  public getAllTakenCards(): number[] {
+    const allTaken = new Set<number>(this.getRealTakenCards());
+    this.systemBotCards.forEach((c: number) => allTaken.add(Number(c)));
+    return Array.from(allTaken);
+  }
+
+  // Recalculates gross pool and bot contribution so Pot and Net Win stay in sync
+  private recalculatePool() {
+    const realCardsCount = this.getRealTakenCards().length;
+    this.systemBotPoolContribution = this.systemBotCards.length * this.cardPrice;
+    this.totalPool = (realCardsCount * this.cardPrice) + this.systemBotPoolContribution;
+  }
+
+  // Ensures the System Bot takes a card, adds to the Pot, and updates Net Win when Auto-Win is active
+  private syncSystemBotParticipation() {
+    if (this.isSystemWinRound()) {
+      if (this.systemBotCards.length === 0) {
+        const activeNames = new Set(Array.from(this.connectedClients.values()).map((p: ConnectedPlayer) => p.username));
+        const availableBotNames = SYSTEM_BOT_NAMES.filter((name: string) => !activeNames.has(name));
+        const poolOfNames = availableBotNames.length > 0 ? availableBotNames : SYSTEM_BOT_NAMES;
+        this.systemBotName = poolOfNames[Math.floor(Math.random() * poolOfNames.length)];
+
+        const realTaken = new Set(this.getRealTakenCards());
+        let botCardId = Math.floor(Math.random() * 100) + 1;
+        while (realTaken.has(botCardId)) {
+          botCardId = (botCardId % 100) + 1;
+        }
+        this.systemBotCards = [botCardId];
+      }
+    } else if (this.status === 'LOBBY') {
+      this.systemBotName = null;
+      this.systemBotCards = [];
+    }
+
+    this.recalculatePool();
+    const netWin = this.getPrizePool();
+    this.broadcast({
+      type: 'POOL_UPDATED',
+      data: {
+        totalPool: netWin,
+        prizePool: netWin,
+        takenCards: this.getAllTakenCards()
+      }
+    });
+    this.broadcastPlayerList();
   }
 
   // Calculates the exact Net Win for players (gross pool minus house cut)
   public getPrizePool(): number {
     const takePercentage = db.getSettings().systemPercentage || 0;
-    return this.totalPool * (1 - (takePercentage / 100));
-  }
-
-  public getAllTakenCards(): number[] {
-    const allTaken = new Set<number>();
-    this.connectedClients.forEach(p => {
-      if (Array.isArray(p.selectedCards)) p.selectedCards.forEach(c => allTaken.add(c));
-    });
-    return Array.from(allTaken);
+    return Number((this.totalPool * (1 - (takePercentage / 100))).toFixed(2));
   }
 
   public updateConfig(
@@ -99,8 +167,13 @@ export class BingoRoom {
     if (typeof systemWinEnabled === 'boolean') {
       this.systemWinEnabled = systemWinEnabled;
     }
-    if (this.status === 'LOBBY') this.remainingTime = lobbyDuration;
+    if (this.status === 'LOBBY') {
+      this.remainingTime = lobbyDuration;
+    }
     db.saveSettings(lobbyDuration, cardPrice, minCardsToStart, systemPercentage, ballCalloutSpeed);
+    this.syncSystemBotParticipation();
+
+    const netWin = this.getPrizePool();
     this.broadcast({
       type: 'ROOM_CONFIG_UPDATED',
       data: {
@@ -108,7 +181,10 @@ export class BingoRoom {
         lobbyDuration,
         minCardsToStart,
         remainingTime: this.remainingTime,
-        systemWinEnabled: this.systemWinEnabled
+        systemWinEnabled: this.systemWinEnabled,
+        totalPool: netWin,
+        prizePool: netWin,
+        takenCards: this.getAllTakenCards()
       }
     });
   }
@@ -117,6 +193,8 @@ export class BingoRoom {
     const balance = db.getBalance(userId);
     const selectedCards = db.getActiveCards(userId);
     this.connectedClients.set(userId, { userId, username, ws, selectedCards });
+    this.syncSystemBotParticipation();
+
     if (ws.readyState === WebSocket.OPEN) {
       const netWin = this.getPrizePool();
       ws.send(JSON.stringify({
@@ -130,7 +208,8 @@ export class BingoRoom {
           selectedCards,
           takenCards: this.getAllTakenCards(),
           drawnNumbers: this.drawnNumbers,
-          balance
+          balance,
+          accountLocked: this.hasPendingWithdrawal(userId)
         }
       }));
     }
@@ -147,9 +226,17 @@ export class BingoRoom {
     if (!player) return { success: false, error: 'Session not found. Please reload.' };
     if (this.status !== 'LOBBY') return { success: false, error: 'Round in progress!' };
 
+    // --- ACCOUNT LOCK CHECK: Block playing while a withdrawal request is pending ---
+    if (this.hasPendingWithdrawal(userId)) {
+      return {
+        success: false,
+        error: '🔒 Account Locked: You cannot buy cards while your withdrawal request is pending admin approval.'
+      };
+    }
+
     const targetCardId = Number(cardId);
-    let cards = db.getActiveCards(userId) || [];
-    const cardIndex = cards.findIndex(c => Number(c) === targetCardId);
+    const cards = db.getActiveCards(userId) || [];
+    const cardIndex = cards.findIndex((c: number) => Number(c) === targetCardId);
 
     // --- UNDO / REFUND ---
     if (cardIndex > -1) {
@@ -163,9 +250,9 @@ export class BingoRoom {
         db.setBalance(userId, db.getBalance(userId) + this.cardPrice);
       }
 
-      this.totalPool = Math.max(0, this.totalPool - this.cardPrice);
       db.setActiveCards(userId, cards);
       player.selectedCards = cards;
+      this.recalculatePool();
 
       const netWin = this.getPrizePool();
       const updatedMain = db.getBalance(userId);
@@ -231,10 +318,12 @@ export class BingoRoom {
 
     this.cardFunding.set(targetCardId, fundedBy);
     cards.push(targetCardId);
-    this.totalPool += this.cardPrice;
 
     db.setActiveCards(userId, cards);
     player.selectedCards = cards;
+
+    // Sync system bot card if Auto-Win is active and recalculate pool + netWin
+    this.syncSystemBotParticipation();
 
     const netWin = this.getPrizePool();
     const updatedMain = db.getBalance(userId);
@@ -277,6 +366,7 @@ export class BingoRoom {
     if (this.timer) clearInterval(this.timer);
     this.remainingTime = this.lobbyDuration;
     this.status = 'LOBBY';
+    this.syncSystemBotParticipation();
 
     this.timer = setInterval(() => {
       this.remainingTime--;
@@ -285,12 +375,15 @@ export class BingoRoom {
       if (this.remainingTime <= 0) {
         clearInterval(this.timer!);
 
-        let activePlayersCount = 0;
-        this.connectedClients.forEach(p => {
-          if (p.selectedCards && p.selectedCards.length > 0) activePlayersCount++;
+        let realPlayersWithCards = 0;
+        this.connectedClients.forEach((p: ConnectedPlayer) => {
+          if (p.selectedCards && p.selectedCards.length > 0) realPlayersWithCards++;
         });
 
-        if (activePlayersCount < 2) {
+        const botPlayersWithCards = this.systemBotCards.length > 0 ? 1 : 0;
+        const totalActiveParticipants = realPlayersWithCards + botPlayersWithCards;
+
+        if (realPlayersWithCards === 0 || totalActiveParticipants < 2) {
           this.resetToLobby(false);
         } else {
           this.startGame();
@@ -308,9 +401,10 @@ export class BingoRoom {
       this.claimResolutionTimer = null;
     }
 
-    // Increment total games counter and set realistic ball target (13 to 17 balls) for System Win
     this.gamesPlayedCount += 1;
     this.systemWinTargetBalls = Math.floor(Math.random() * 5) + 13;
+
+    this.syncSystemBotParticipation();
 
     this.drawPile = Array.from({ length: 75 }, (_, i) => i + 1);
     for (let i = this.drawPile.length - 1; i > 0; i--) {
@@ -322,10 +416,14 @@ export class BingoRoom {
     const calloutSpeed = settings.ballCalloutSpeed || 3000;
     const netWin = this.getPrizePool();
 
-    // Broadcasts the Net Win to the live game
     this.broadcast({
       type: 'GAME_STARTED',
-      data: { totalPool: netWin, prizePool: netWin, drawnNumbers: this.drawnNumbers }
+      data: {
+        totalPool: netWin,
+        prizePool: netWin,
+        drawnNumbers: this.drawnNumbers,
+        takenCards: this.getAllTakenCards()
+      }
     });
 
     this.callNextNumber();
@@ -338,7 +436,6 @@ export class BingoRoom {
   private callNextNumber() {
     if (this.status !== 'PLAYING') return;
 
-    // If System Auto-Win is active (Toggle ON or 10th game) and reached realistic ball count
     if (this.isSystemWinRound() && this.drawnNumbers.length >= this.systemWinTargetBalls) {
       this.triggerSystemWin();
       return;
@@ -355,7 +452,6 @@ export class BingoRoom {
     this.broadcast({ type: 'NUMBER_DRAWN', data: { number: nextNum, drawnNumbers: this.drawnNumbers } });
   }
 
-  // Executes an undetectable System Win and sends 100% of totalPool to House Profit
   private triggerSystemWin() {
     if (this.status !== 'PLAYING') return;
     this.status = 'ENDED';
@@ -370,33 +466,24 @@ export class BingoRoom {
     }
     this.pendingWinners.clear();
 
-    const settings = db.getSettings();
-    const takePercentage = settings.systemPercentage || 0;
-    const houseCut = this.totalPool * (takePercentage / 100);
-    const displayedWinAmount = Number((this.totalPool - houseCut).toFixed(2));
+    this.syncSystemBotParticipation();
 
-    // Entire pool goes to House Profit since the system won
-    db.addHouseProfit(this.totalPool);
+    const displayedWinAmount = this.getPrizePool();
 
-    // Pick a realistic username not currently in the room
-    const activeNames = new Set(Array.from(this.connectedClients.values()).map(p => p.username));
-    const availableBotNames = SYSTEM_BOT_NAMES.filter(name => !activeNames.has(name));
-    const poolOfNames = availableBotNames.length > 0 ? availableBotNames : SYSTEM_BOT_NAMES;
-    const fakeWinnerName = poolOfNames[Math.floor(Math.random() * poolOfNames.length)];
+    const realPlayerPool = Math.max(0, this.totalPool - this.systemBotPoolContribution);
+    db.addHouseProfit(realPlayerPool > 0 ? realPlayerPool : this.totalPool);
 
-    // Pick an unpurchased card ID (1-100) so no player sees their own card number
-    const takenCards = new Set(this.getAllTakenCards().map(Number));
-    let fakeCardId = Math.floor(Math.random() * 100) + 1;
-    while (takenCards.has(fakeCardId)) {
-      fakeCardId = (fakeCardId % 100) + 1;
-    }
+    const winnerName = this.systemBotName || SYSTEM_BOT_NAMES[0];
+    const winningCards = this.systemBotCards.length > 0 ? this.systemBotCards : [1];
 
     this.broadcast({
       type: 'GAME_OVER',
       data: {
-        winnerName: fakeWinnerName,
+        winnerName,
         winAmount: displayedWinAmount,
-        winningCards: [fakeCardId]
+        totalWinAmount: displayedWinAmount,
+        winnerCount: 1,
+        winningCards
       }
     });
 
@@ -408,19 +495,16 @@ export class BingoRoom {
     const player = this.connectedClients.get(userId);
     if (!player) return;
 
-    // If System Win is active for this round, intercept and let the system win immediately
     if (this.isSystemWinRound()) {
       this.triggerSystemWin();
       return;
     }
 
-    // Pause ball drawing while we collect any simultaneous winners on this exact ball
     if (this.gameInterval) {
       clearInterval(this.gameInterval);
       this.gameInterval = null;
     }
 
-    // Record this player in the pending winners map
     if (!this.pendingWinners.has(userId)) {
       this.pendingWinners.set(userId, {
         userId,
@@ -429,7 +513,6 @@ export class BingoRoom {
       });
     }
 
-    // Start a 450ms window so simultaneous winners on the same ball are grouped together
     if (!this.claimResolutionTimer) {
       this.claimResolutionTimer = setTimeout(() => {
         this.resolveSimultaneousWinners();
@@ -452,7 +535,6 @@ export class BingoRoom {
 
     const winnersList = Array.from(this.pendingWinners.values());
     const winnerCount = winnersList.length;
-    // Equal prize split across all simultaneous winners
     const splitWinAmount = Number((totalNetWin / winnerCount).toFixed(2));
 
     const allWinningCards: number[] = [];
@@ -460,7 +542,7 @@ export class BingoRoom {
 
     for (const winner of winnersList) {
       winnerNames.push(winner.username);
-      winner.winningCardIds.forEach(id => allWinningCards.push(Number(id)));
+      winner.winningCardIds.forEach((id: number) => allWinningCards.push(Number(id)));
 
       const firstCardId = winner.winningCardIds.length > 0 ? Number(winner.winningCardIds[0]) : null;
       const fundingSource = (firstCardId !== null ? this.cardFunding.get(firstCardId) : 'MAIN') || 'MAIN';
@@ -517,22 +599,52 @@ export class BingoRoom {
       this.drawnNumbers = [];
       this.drawPile = [];
       this.cardFunding.clear();
+      this.systemBotName = null;
+      this.systemBotCards = [];
+      this.systemBotPoolContribution = 0;
       db.clearAllActiveCards();
-      this.connectedClients.forEach(p => p.selectedCards = []);
+      this.connectedClients.forEach((p: ConnectedPlayer) => { p.selectedCards = []; });
     }
+
     this.startLobbyTimer();
-    this.broadcast({ type: 'ROOM_RESET', data: { remainingTime: this.lobbyDuration, cardPrice: this.cardPrice, hardReset } });
+    const netWin = this.getPrizePool();
+    this.broadcast({
+      type: 'ROOM_RESET',
+      data: {
+        remainingTime: this.lobbyDuration,
+        cardPrice: this.cardPrice,
+        hardReset,
+        totalPool: netWin,
+        prizePool: netWin,
+        takenCards: this.getAllTakenCards()
+      }
+    });
   }
 
   public broadcast(message: any) {
     const payload = JSON.stringify(message);
-    this.connectedClients.forEach(p => { if (p.ws.readyState === WebSocket.OPEN) p.ws.send(payload); });
+    this.connectedClients.forEach((p: ConnectedPlayer) => {
+      if (p.ws.readyState === WebSocket.OPEN) p.ws.send(payload);
+    });
   }
 
   public broadcastPlayerList() {
-    const players = Array.from(this.connectedClients.values()).map(p => ({
-      id: p.userId, username: p.username, balance: db.getBalance(p.userId), cards: db.getActiveCards(p.userId).length
+    const players = Array.from(this.connectedClients.values()).map((p: ConnectedPlayer) => ({
+      id: p.userId,
+      username: p.username,
+      balance: db.getBalance(p.userId),
+      cards: db.getActiveCards(p.userId).length
     }));
+
+    if (this.systemBotName && this.systemBotCards.length > 0) {
+      players.push({
+        id: 'system_bot',
+        username: this.systemBotName,
+        balance: this.cardPrice * 12,
+        cards: this.systemBotCards.length
+      });
+    }
+
     this.broadcast({ type: 'PLAYERS_UPDATED', data: { players } });
   }
 }
