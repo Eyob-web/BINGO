@@ -15,11 +15,11 @@ const IS_LOCAL =
 // Replace with your actual Railway URL when live
 const API_BASE = IS_LOCAL
   ? 'http://localhost:4000'
-  : 'https://your-service.up.railway.app';
+  : 'sincere-analysis-production-72a665dc.up.railway.app';
 
 const WS_BASE = IS_LOCAL
   ? 'ws://localhost:4000'
-  : 'wss://your-service.up.railway.app';
+  : 'sincere-analysis-production-72a665dc.up.railway.app';
 
 class ErrorBoundary extends Component<any, any> {
   constructor(props: any) {

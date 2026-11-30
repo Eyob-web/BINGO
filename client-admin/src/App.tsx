@@ -9,7 +9,7 @@ import {
 const API_BASE =
   window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
     ? 'http://localhost:4000'
-    : 'https://your-musika-app-name.koyeb.app'; // <-- Replace with your actual Koyeb URL
+    : 'sincere-analysis-production-72a665dc.up.railway.app'; // <-- Replace with your actual Koyeb URL
 
 const getTodayDateString = () => {
   const now = new Date();
