@@ -5,12 +5,12 @@ import {
   Search, Bell, Eye, Gift, Zap
 } from 'lucide-react';
 
-// Automatically switch between local backend and live Koyeb backend
+// Automatically switch between local backend and live Railway backend
 const API_BASE =
   window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
     ? 'http://localhost:4000'
     : 'https://sincere-analysis-production-72a665dc.up.railway.app';
-    
+
 const getTodayDateString = () => {
   const now = new Date();
   const year = now.getFullYear();
@@ -72,6 +72,7 @@ export default function AdminApp() {
   const [manualUserId, setManualUserId] = useState('');
   const [manualMainBal, setManualMainBal] = useState('');
   const [manualBonusBal, setManualBonusBal] = useState('');
+  const [bulkBonusAmount, setBulkBonusAmount] = useState('');
 
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
@@ -288,6 +289,27 @@ export default function AdminApp() {
     setManualBonusBal('');
     loadLiveStats();
     alert('User balance updated!');
+  };
+
+  const handleBulkBonusAll = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const amt = Number(bulkBonusAmount);
+    if (!amt || amt <= 0) return;
+    if (!confirm(`Credit +${amt} ETB Bonus to ALL registered users right now?`)) return;
+    const res = await fetch(`${API_BASE}/api/admin/users/bonus-all`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ amount: amt })
+    }).then(r => r.json());
+    setBulkBonusAmount('');
+    loadLiveStats();
+    alert(`Credited +${amt} ETB Bonus to ${res.count || 0} registered user(s)!`);
+  };
+
+  const handleDeleteUser = async (user: any) => {
+    if (!confirm(`Permanently delete user ${user.username} (ID: ${user.id}) and all their balances/records?`)) return;
+    await fetch(`${API_BASE}/api/admin/users/${user.id}`, { method: 'DELETE' });
+    loadLiveStats();
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -587,39 +609,66 @@ export default function AdminApp() {
         {/* USERS TAB */}
         {activeTab === 'USERS' && (
           <div className="space-y-6">
-            <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
-              <h2 className="text-xs font-black text-amber-400 uppercase tracking-widest mb-3">Quick Balance Update by Telegram User ID</h2>
-              <form onSubmit={handleDirectBalanceUpdate} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-                <input
-                  value={manualUserId}
-                  onChange={e => setManualUserId(e.target.value)}
-                  placeholder="Telegram User ID (e.g. 5829103)"
-                  className="bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
-                  required
-                />
-                <input
-                  type="number"
-                  step="0.01"
-                  value={manualMainBal}
-                  onChange={e => setManualMainBal(e.target.value)}
-                  placeholder="New Cash Balance (ETB)"
-                  className="bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
-                />
-                <input
-                  type="number"
-                  step="0.01"
-                  value={manualBonusBal}
-                  onChange={e => setManualBonusBal(e.target.value)}
-                  placeholder="New Bonus Balance (ETB)"
-                  className="bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
-                />
-                <button
-                  type="submit"
-                  className="bg-amber-500 hover:bg-amber-400 text-black font-black uppercase rounded-lg py-2.5 px-4 transition-transform active:scale-95"
-                >
-                  Apply Balance
-                </button>
-              </form>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div className="lg:col-span-2 bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
+                <h2 className="text-xs font-black text-amber-400 uppercase tracking-widest mb-3">Quick Balance Update by Telegram User ID</h2>
+                <form onSubmit={handleDirectBalanceUpdate} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
+                  <input
+                    value={manualUserId}
+                    onChange={e => setManualUserId(e.target.value)}
+                    placeholder="Telegram User ID"
+                    className="bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
+                    required
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={manualMainBal}
+                    onChange={e => setManualMainBal(e.target.value)}
+                    placeholder="Cash Balance (ETB)"
+                    className="bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
+                  />
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={manualBonusBal}
+                    onChange={e => setManualBonusBal(e.target.value)}
+                    placeholder="Bonus Balance (ETB)"
+                    className="bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
+                  />
+                  <button
+                    type="submit"
+                    className="bg-amber-500 hover:bg-amber-400 text-black font-black uppercase rounded-lg py-2.5 px-4 transition-transform active:scale-95"
+                  >
+                    Apply Balance
+                  </button>
+                </form>
+              </div>
+
+              <div className="bg-[#111726] p-4 rounded-xl border border-purple-500/30">
+                <h2 className="text-xs font-black text-purple-400 uppercase tracking-widest mb-3 flex items-center">
+                  <Gift className="w-3.5 h-3.5 mr-1.5" />
+                  Send Bonus to All Users at Once
+                </h2>
+                <form onSubmit={handleBulkBonusAll} className="flex gap-2 text-xs">
+                  <input
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    value={bulkBonusAmount}
+                    onChange={e => setBulkBonusAmount(e.target.value)}
+                    placeholder="Bonus Amount (ETB)"
+                    className="flex-1 bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
+                    required
+                  />
+                  <button
+                    type="submit"
+                    className="bg-purple-500 hover:bg-purple-400 text-white font-black uppercase rounded-lg py-2.5 px-4 transition-transform active:scale-95 whitespace-nowrap"
+                  >
+                    Send All
+                  </button>
+                </form>
+              </div>
             </div>
 
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] space-y-4">
@@ -686,16 +735,25 @@ export default function AdminApp() {
                         <td className="p-3 text-emerald-400 font-mono font-bold">{Number(u.balance || 0).toFixed(2)} ETB</td>
                         <td className="p-3 text-purple-400 font-mono font-bold">{Number(u.bonusBalance || 0).toFixed(2)} ETB</td>
                         <td className="p-3 text-right">
-                          <button
-                            onClick={() => {
-                              setEditingUser(u);
-                              setEditMainBal(String(u.balance || 0));
-                              setEditBonusBal(String(u.bonusBalance || 0));
-                            }}
-                            className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500 text-amber-400 hover:text-black font-black rounded-lg text-[10px] uppercase transition-colors"
-                          >
-                            Update Balance
-                          </button>
+                          <div className="inline-flex items-center space-x-2">
+                            <button
+                              onClick={() => {
+                                setEditingUser(u);
+                                setEditMainBal(String(u.balance || 0));
+                                setEditBonusBal(String(u.bonusBalance || 0));
+                              }}
+                              className="px-3 py-1.5 bg-amber-500/20 hover:bg-amber-500 text-amber-400 hover:text-black font-black rounded-lg text-[10px] uppercase transition-colors"
+                            >
+                              Update Balance
+                            </button>
+                            <button
+                              onClick={() => handleDeleteUser(u)}
+                              title="Delete User"
+                              className="p-1.5 bg-red-500/15 hover:bg-red-500 text-red-400 hover:text-white border border-red-500/30 rounded-lg transition-colors"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -881,17 +939,18 @@ export default function AdminApp() {
                     </div>
                   </div>
 
-                  {/* PROMOTIONS: WELCOME BONUS, FIRST DEPOSIT & HAPPY HOUR */}
+                  {/* PROMOTIONS: WELCOME BONUS, DEPOSIT BONUS & HAPPY HOUR */}
                   <div className="p-4 bg-purple-500/5 border border-purple-500/20 rounded-xl space-y-4">
                     <h3 className="text-xs font-bold text-purple-400 uppercase tracking-wider mb-2 flex items-center"><Gift className="w-4 h-4 mr-2" /> Bonuses & Happy Hour</h3>
                     <div>
                       <label className="text-xs text-gray-400 mb-1 block">New User Welcome Bonus (ETB)</label>
                       <input type="number" min="0" value={welcomeBonusAmount} onChange={e => setWelcomeBonusAmount(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
-                      <p className="text-[10px] text-gray-500 mt-1">Set to 0 to disable. Credited once to brand new accounts.</p>
+                      <p className="text-[10px] text-gray-500 mt-1">Set to 0 to disable. Credited once to new accounts.</p>
                     </div>
                     <div>
-                      <label className="text-xs text-gray-400 mb-1 block">First Deposit Bonus (%)</label>
+                      <label className="text-xs text-gray-400 mb-1 block">Deposit Bonus (% – All Users)</label>
                       <input type="number" min="0" value={firstDepositBonusPercent} onChange={e => setFirstDepositBonusPercent(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
+                      <p className="text-[10px] text-gray-500 mt-1">Applied automatically on every deposit for all users.</p>
                     </div>
                     <div className="pt-1 border-t border-purple-500/20 space-y-3">
                       <div className="flex items-center justify-between">
@@ -929,12 +988,12 @@ export default function AdminApp() {
                   Save All Casino Rules
                 </button>
                 <button
-  type="button"
-  onClick={handleResetLeaderboard}
-  className="w-full py-2.5 bg-red-500/15 hover:bg-red-500 text-red-400 hover:text-white border border-red-500/40 font-black text-xs uppercase tracking-widest rounded-xl transition-colors"
->
-  Reset Weekly Leaderboard Now (Auto-resets Mon 00:00)
-</button>
+                  type="button"
+                  onClick={handleResetLeaderboard}
+                  className="w-full py-2.5 bg-red-500/15 hover:bg-red-500 text-red-400 hover:text-white border border-red-500/40 font-black text-xs uppercase tracking-widest rounded-xl transition-colors"
+                >
+                  Reset Weekly Leaderboard Now (Auto-resets Mon 00:00)
+                </button>
               </form>
             </div>
 
