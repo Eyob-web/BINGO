@@ -40,6 +40,7 @@ export interface LeaderboardEntry {
 }
 
 export interface StoredData {
+  usernames: Record<string, string>;
   balances: Record<string, number>;
   bonusBalances: Record<string, number>;
   bonusQueues: Record<string, BonusQueueItem[]>;
@@ -74,6 +75,7 @@ export interface StoredData {
 }
 
 const DEFAULT_DATA: StoredData = {
+  usernames: {},
   balances: {},
   bonusBalances: {},
   bonusQueues: {},
@@ -120,6 +122,37 @@ const StoreSchema = new mongoose.Schema(
 
 const StoreModel = mongoose.model('Store', StoreSchema);
 
+function backfillRegisteredUsers(data: StoredData): void {
+  if (!data.usernames) data.usernames = {};
+  if (!data.balances) data.balances = {};
+
+  (data.transactions || []).forEach((tx: any) => {
+    const uid = String(tx?.userId || '');
+    if (uid && !uid.startsWith('Demo_')) {
+      if (tx.username && !data.usernames[uid]) {
+        data.usernames[uid] = String(tx.username);
+      }
+      if (data.balances[uid] === undefined) {
+        data.balances[uid] = 0;
+      }
+    }
+  });
+
+  const existingIds = new Set<string>([
+    ...Object.keys(data.usernames || {}),
+    ...Object.keys(data.phoneNumbers || {}),
+    ...Object.keys(data.bonusQueues || {}),
+    ...Object.keys(data.referrals || {}),
+    ...Object.keys(data.welcomeBonusClaimed || {})
+  ]);
+
+  existingIds.forEach(uid => {
+    if (uid && !uid.startsWith('Demo_') && data.balances[uid] === undefined) {
+      data.balances[uid] = 0;
+    }
+  });
+}
+
 export const initDatabase = async () => {
   const uri = process.env.MONGO_URI;
   if (uri) {
@@ -140,6 +173,7 @@ export const initDatabase = async () => {
         settings: { ...DEFAULT_DATA.settings, ...(doc.data.settings || {}) }
       };
 
+      if (!memoryStore.usernames) memoryStore.usernames = {};
       if (!memoryStore.balances) memoryStore.balances = {};
       if (!memoryStore.bonusBalances) memoryStore.bonusBalances = {};
       if (!memoryStore.bonusQueues) memoryStore.bonusQueues = {};
@@ -155,6 +189,7 @@ export const initDatabase = async () => {
       if (typeof memoryStore.houseProfit !== 'number') memoryStore.houseProfit = 0;
 
       isDbReady = true;
+      backfillRegisteredUsers(memoryStore);
       ensureWeeklyLeaderboardReset(memoryStore);
       writeDb(memoryStore);
     } catch (err) {
@@ -176,6 +211,7 @@ export const initDatabase = async () => {
       }
     } catch (e) {}
     isDbReady = true;
+    backfillRegisteredUsers(memoryStore);
     ensureWeeklyLeaderboardReset(memoryStore);
   }
 };
@@ -253,13 +289,11 @@ export const db = {
         data.bonusQueues[uid] = [];
       }
     } else if (diff < 0) {
-      // Deduction (e.g., buying a card with bonus)
       let toDeduct = Math.abs(diff);
       while (toDeduct > 0 && data.bonusQueues[uid].length > 0) {
         const active = data.bonusQueues[uid][0];
         if (active.amount <= toDeduct) {
           toDeduct = Number((toDeduct - active.amount).toFixed(2));
-          // Active bonus is finished -> remove it completely (no leftover wagering debt)
           data.bonusQueues[uid].shift();
         } else {
           active.amount = Number((active.amount - toDeduct).toFixed(2));
@@ -267,11 +301,9 @@ export const db = {
         }
       }
     } else if (diff > 0) {
-      // Refund (e.g., unselecting a card in lobby)
       data.bonusQueues[uid][0].amount = Number((data.bonusQueues[uid][0].amount + diff).toFixed(2));
     }
 
-    // Keep legacy bonusBalances synced with total
     data.bonusBalances[uid] = Number(
       (data.bonusQueues[uid] || []).reduce((sum, item) => sum + Number(item.amount || 0), 0).toFixed(2)
     );
@@ -325,9 +357,14 @@ export const db = {
   getPhoneNumber: (userId: string | number) => readDb().phoneNumbers?.[String(userId)] || '',
   hasPhoneNumber: (userId: string | number) => Boolean(readDb().phoneNumbers?.[String(userId)]),
   setPhoneNumber: (userId: string | number, phone: string) => {
+    const uid = String(userId);
     const data = readDb();
     if (!data.phoneNumbers) data.phoneNumbers = {};
-    data.phoneNumbers[String(userId)] = String(phone).trim();
+    if (!data.balances) data.balances = {};
+    data.phoneNumbers[uid] = String(phone).trim();
+    if (data.balances[uid] === undefined) {
+      data.balances[uid] = 0;
+    }
     writeDb(data);
   },
 
@@ -458,7 +495,7 @@ export const db = {
       unlocked = true;
       unlockedAmount = Number(active.amount) || 0;
       data.balances[uid] = Number(((Number(data.balances[uid]) || 0) + unlockedAmount).toFixed(2));
-      queue.shift(); // Remove completed bonus; next queued bonus now becomes active at 0 progress
+      queue.shift();
     }
 
     data.bonusBalances[uid] = Number(
@@ -476,6 +513,73 @@ export const db = {
       totalBonusEarned: record.totalBonusEarned || 0,
       referredBy: record.referredBy || null
     };
+  },
+
+  registerUser: (userId: string | number, username?: string, phoneNumber?: string) => {
+    const uid = String(userId || '').trim();
+    if (!uid || uid.startsWith('Demo_')) return;
+
+    const data = readDb();
+    if (!data.usernames) data.usernames = {};
+    if (!data.phoneNumbers) data.phoneNumbers = {};
+    if (!data.balances) data.balances = {};
+
+    const cleanName = String(username || '').trim();
+    if (cleanName && (cleanName !== 'Player' || !data.usernames[uid])) {
+      data.usernames[uid] = cleanName;
+    }
+    if (phoneNumber) {
+      data.phoneNumbers[uid] = String(phoneNumber).trim();
+    }
+    if (data.balances[uid] === undefined) {
+      data.balances[uid] = 0;
+    }
+
+    writeDb(data);
+  },
+
+  getAllUsers: () => {
+    const data = readDb();
+    const txUsernames: Record<string, string> = {};
+    const txIds: string[] = [];
+
+    (data.transactions || []).forEach((tx: any) => {
+      const uid = String(tx?.userId || '');
+      if (uid) {
+        txIds.push(uid);
+        if (tx.username && !txUsernames[uid]) {
+          txUsernames[uid] = String(tx.username);
+        }
+      }
+    });
+
+    const allIds = new Set<string>([
+      ...Object.keys(data.balances || {}),
+      ...Object.keys(data.usernames || {}),
+      ...Object.keys(data.phoneNumbers || {}),
+      ...Object.keys(data.bonusQueues || {}),
+      ...Object.keys(data.referrals || {}),
+      ...Object.keys(data.welcomeBonusClaimed || {}),
+      ...txIds
+    ]);
+
+    return Array.from(allIds)
+      .filter(uid => uid && !uid.startsWith('Demo_'))
+      .map(uid => {
+        const mainBal = Number(data.balances?.[uid]) || 0;
+        const bonusBal = db.getBonusBalance(uid);
+        const uname = data.usernames?.[uid] || txUsernames[uid] || `User_${uid.slice(-4)}`;
+        return {
+          id: uid,
+          userId: uid,
+          username: uname,
+          phoneNumber: data.phoneNumbers?.[uid] || '',
+          balance: mainBal,
+          mainBalance: mainBal,
+          bonusBalance: bonusBal,
+          cards: (data.activeRoundCards?.[uid] || []).length
+        };
+      });
   },
 
   registerReferral: (newUserId: string | number, referrerId: string | number): boolean => {
@@ -629,7 +733,7 @@ export const db = {
   getAllChatIds: () => readDb().telegramChatIds || [],
   getStats: () => {
     const data = readDb();
-    const totalUsers = Object.keys(data.balances).length;
+    const totalUsers = db.getAllUsers().length;
     let depToday = 0,
       withToday = 0,
       depAll = 0,
