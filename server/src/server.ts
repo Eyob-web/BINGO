@@ -229,6 +229,38 @@ app.post('/api/admin/users/balance', (req, res) => {
   });
 });
 
+app.post('/api/admin/users/bonus-all', (req, res) => {
+  const amount = Math.max(0, Number(req.body.amount) || 0);
+  if (!amount || amount <= 0) {
+    return res.status(400).json({ error: 'Bonus amount must be greater than 0 ETB.' });
+  }
+
+  const updatedIds = db.creditAllUsersBonus(amount);
+  for (const uid of updatedIds) {
+    notifyUserBalanceAndLock(uid);
+  }
+
+  res.json({ success: true, count: updatedIds.length, amount });
+});
+
+app.delete('/api/admin/users/:userId', (req, res) => {
+  const userId = String(req.params.userId || '').trim();
+  if (!userId) return res.status(400).json({ error: 'User ID is required' });
+
+  knownUsernames.delete(userId);
+  const connected = primaryRoom.connectedClients.get(userId);
+  if (connected) {
+    try {
+      connected.ws.close();
+    } catch (e) {}
+    primaryRoom.removePlayer(userId);
+  }
+
+  db.deleteUser(userId);
+  primaryRoom.broadcastPlayerList();
+  res.json({ success: true, userId });
+});
+
 app.get('/api/leaderboard', (_req, res) => {
   res.json({
     leaderboard: db.getLeaderboard(20),
@@ -425,12 +457,8 @@ app.post('/api/admin/transactions/:id/:action', async (req, res) => {
       db.setBalance(uid, Number((cur + depositAmount).toFixed(2)));
 
       const s = db.getSettings();
-      let totalBonusPercent = 0;
+      let totalBonusPercent = Number(s.firstDepositBonusPercent || 0);
 
-      if (!db.hasClaimedFirstDeposit(uid)) {
-        db.markFirstDepositClaimed(uid);
-        totalBonusPercent += Number(s.firstDepositBonusPercent || 0);
-      }
       if (s.happyHourEnabled && Number(s.happyHourBonusPercent || 0) > 0) {
         totalBonusPercent += Number(s.happyHourBonusPercent || 0);
       }
