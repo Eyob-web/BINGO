@@ -334,6 +334,19 @@ export const db = {
     writeDb(data);
   },
 
+  // Credits a bonus to all registered users at once
+  creditAllUsersBonus: (amount: number): string[] => {
+    const safeAmount = Math.max(0, Number(amount) || 0);
+    if (safeAmount <= 0) return [];
+    const users = db.getAllUsers();
+    const updatedIds: string[] = [];
+    for (const u of users) {
+      db.addBonusBalance(u.id, safeAmount);
+      updatedIds.push(String(u.id));
+    }
+    return updatedIds;
+  },
+
   // Adds bonus round winnings to the currently active bonus
   addBonusWinnings: (userId: string | number, amount: number) => {
     const uid = String(userId);
@@ -368,34 +381,31 @@ export const db = {
     writeDb(data);
   },
 
-  // New User Welcome Bonus (one-time only for brand new accounts, enters bonus queue)
+  // New User Welcome Bonus (one-time per account once welcomeBonusAmount > 0, enters bonus queue)
   claimWelcomeBonus: (userId: string | number): { claimed: boolean; amount: number } => {
-    const uid = String(userId);
+    const uid = String(userId || '').trim();
+    if (!uid || uid.startsWith('Demo_')) return { claimed: false, amount: 0 };
+
     const data = readDb();
     if (!data.welcomeBonusClaimed) data.welcomeBonusClaimed = {};
 
-    const alreadyExists =
-      Boolean(data.welcomeBonusClaimed[uid]) ||
-      data.balances[uid] !== undefined ||
-      data.bonusBalances[uid] !== undefined;
+    if (Boolean(data.welcomeBonusClaimed[uid])) {
+      return { claimed: false, amount: 0 };
+    }
 
-    if (alreadyExists) {
-      data.welcomeBonusClaimed[uid] = true;
+    const welcomeAmount = Number(data.settings.welcomeBonusAmount) || 0;
+    if (welcomeAmount <= 0) {
       return { claimed: false, amount: 0 };
     }
 
     data.welcomeBonusClaimed[uid] = true;
-    data.balances[uid] = 0;
-
-    const welcomeAmount = Number(data.settings.welcomeBonusAmount) || 0;
-    if (welcomeAmount > 0) {
-      writeDb(data);
-      db.addBonusBalance(uid, welcomeAmount);
-      return { claimed: true, amount: welcomeAmount };
+    if (data.balances[uid] === undefined) {
+      data.balances[uid] = 0;
     }
-
     writeDb(data);
-    return { claimed: false, amount: 0 };
+
+    db.addBonusBalance(uid, welcomeAmount);
+    return { claimed: true, amount: welcomeAmount };
   },
 
   // First Deposit Bonus Tracking
@@ -533,6 +543,31 @@ export const db = {
     }
     if (data.balances[uid] === undefined) {
       data.balances[uid] = 0;
+    }
+
+    writeDb(data);
+  },
+
+  deleteUser: (userId: string | number) => {
+    const uid = String(userId || '').trim();
+    if (!uid) return;
+    const data = readDb();
+
+    if (data.usernames) delete data.usernames[uid];
+    if (data.balances) delete data.balances[uid];
+    if (data.bonusBalances) delete data.bonusBalances[uid];
+    if (data.bonusQueues) delete data.bonusQueues[uid];
+    if (data.wageringTargets) delete data.wageringTargets[uid];
+    if (data.wageringProgress) delete data.wageringProgress[uid];
+    if (data.referrals) delete data.referrals[uid];
+    if (data.phoneNumbers) delete data.phoneNumbers[uid];
+    if (data.welcomeBonusClaimed) delete data.welcomeBonusClaimed[uid];
+    if (data.firstDepositClaimed) delete data.firstDepositClaimed[uid];
+    if (data.leaderboard) delete data.leaderboard[uid];
+    if (data.activeRoundCards) delete data.activeRoundCards[uid];
+
+    if (Array.isArray(data.telegramChatIds)) {
+      data.telegramChatIds = data.telegramChatIds.filter(id => String(id) !== uid);
     }
 
     writeDb(data);
