@@ -52,53 +52,52 @@ function getAllKnownUsers() {
     string,
     {
       id: string;
+      userId: string;
       username: string;
       phoneNumber: string;
       balance: number;
+      mainBalance: number;
       bonusBalance: number;
       cards: number;
       isOnline: boolean;
     }
   >();
 
-  const allBalances = db.getAllBalances();
-  Object.keys(allBalances).forEach(uid => {
+  // 1. Load every registered user from persistent database (depositors + non-depositors)
+  const storedUsers = db.getAllUsers();
+  for (const u of storedUsers) {
+    const uid = String(u.id);
+    if (u.username && !u.username.startsWith('User_')) {
+      knownUsernames.set(uid, u.username);
+    }
+    const resolvedName = knownUsernames.get(uid) || u.username || `User_${uid.slice(-4)}`;
     userMap.set(uid, {
       id: uid,
-      username: knownUsernames.get(uid) || `User_${uid.slice(-4)}`,
-      phoneNumber: db.getPhoneNumber(uid),
-      balance: Number(db.getBalance(uid) || 0),
-      bonusBalance: Number(db.getBonusBalance(uid) || 0),
+      userId: uid,
+      username: resolvedName,
+      phoneNumber: u.phoneNumber || db.getPhoneNumber(uid),
+      balance: Number(u.balance || 0),
+      mainBalance: Number(u.mainBalance || 0),
+      bonusBalance: Number(u.bonusBalance || 0),
       cards: (db.getActiveCards(uid) || []).length,
       isOnline: primaryRoom.connectedClients.has(uid)
     });
-  });
-
-  const txs = db.getTransactions() || [];
-  for (const tx of txs) {
-    const uid = String(tx.userId);
-    if (tx.username) knownUsernames.set(uid, tx.username);
-    if (!userMap.has(uid)) {
-      userMap.set(uid, {
-        id: uid,
-        username: tx.username || knownUsernames.get(uid) || `User_${uid.slice(-4)}`,
-        phoneNumber: db.getPhoneNumber(uid),
-        balance: Number(db.getBalance(uid) || 0),
-        bonusBalance: Number(db.getBonusBalance(uid) || 0),
-        cards: (db.getActiveCards(uid) || []).length,
-        isOnline: primaryRoom.connectedClients.has(uid)
-      });
-    }
   }
 
+  // 2. Ensure any currently connected WebSocket players are also included
   primaryRoom.connectedClients.forEach((p: any, uid: string) => {
+    if (String(uid).startsWith('Demo_')) return;
     if (p.username) knownUsernames.set(uid, p.username);
+    const mainBal = Number(db.getBalance(uid) || 0);
+    const bonusBal = Number(db.getBonusBalance(uid) || 0);
     userMap.set(uid, {
       id: uid,
+      userId: uid,
       username: p.username || knownUsernames.get(uid) || 'Player',
       phoneNumber: db.getPhoneNumber(uid),
-      balance: Number(db.getBalance(uid) || 0),
-      bonusBalance: Number(db.getBonusBalance(uid) || 0),
+      balance: mainBal,
+      mainBalance: mainBal,
+      bonusBalance: bonusBal,
       cards: (db.getActiveCards(uid) || []).length,
       isOnline: true
     });
@@ -216,6 +215,7 @@ app.post('/api/admin/users/balance', (req, res) => {
   const userId = String(req.body.userId || '').trim();
   if (!userId) return res.status(400).json({ error: 'User ID is required' });
 
+  db.registerUser(userId, req.body.username ? String(req.body.username) : undefined);
   if (req.body.username) knownUsernames.set(userId, String(req.body.username));
   if (req.body.mainBalance !== undefined) db.setBalance(userId, Math.max(0, Number(req.body.mainBalance)));
   if (req.body.bonusBalance !== undefined) db.setBonusBalance(userId, Math.max(0, Number(req.body.bonusBalance)));
@@ -318,6 +318,7 @@ app.post('/api/wallet/deposit', (req, res) => {
   }
 
   if (req.body.username) knownUsernames.set(uid, req.body.username);
+  db.registerUser(uid, req.body.username);
 
   db.addTransaction({
     id: Date.now().toString(),
@@ -363,6 +364,7 @@ app.post('/api/wallet/withdraw', (req, res) => {
   }
 
   if (req.body.username) knownUsernames.set(uid, req.body.username);
+  db.registerUser(uid, req.body.username);
 
   const newBalance = Math.max(0, Number((currentBalance - amount).toFixed(2)));
   db.setBalance(uid, newBalance);
@@ -478,6 +480,7 @@ wss.on('connection', (ws: WebSocket) => {
         authUserId = String(data?.userId || data?.id);
         const uname = data?.username || data?.first_name || 'Player';
         knownUsernames.set(authUserId, uname);
+        db.registerUser(authUserId, uname);
 
         const welcome = db.claimWelcomeBonus(authUserId);
         primaryRoom.handlePlayerJoin(authUserId, uname, ws);
@@ -535,11 +538,13 @@ if (botToken) {
   const TelegramBot = require('node-telegram-bot-api');
   const bot = new TelegramBot(botToken, { polling: true });
 
+  const DIVIDER = '\n────────────────────\n';
+
   const persistentMenuKeyboard = {
     keyboard: [
       [{ text: '🎮 Play (መጫወት)' }],
       [{ text: '💳 Deposit (ገቢ)' }, { text: '🏦 Withdraw (ወጪ)' }],
-      [{ text: '📖 Instructions (አጠቃቀም)' }, { text: '📞 Support ( እርዳታ )' }]
+      [{ text: '📖 Instructions (አጠቃቀም)' }, { text: '📞 Support (እርዳታ)' }]
     ],
     resize_keyboard: true,
     is_persistent: true
@@ -551,10 +556,14 @@ if (botToken) {
     one_time_keyboard: true
   };
 
-  const sendMainWelcome = async (chatId: number, extraLine: string = '') => {
+  const sendMainWelcome = async (chatId: number, bonusEn: string = '', bonusAm: string = '') => {
     await bot.sendMessage(
       chatId,
-      `👋 *Welcome to Musika Bingo (ሙዚቃ ቢንጎ)!*\n\nUse the menu buttons below for quick access to **Play**, **Deposit**, **Withdraw**, or view the **Instructions (Guide)**.\nእንኳን ደህና መጣቹ ወደ ሙዚቃ ቢንጎ Menu የሚለውን ቁልፍ በመጠቀም ፈጣን አገልግሎቶች ማግኘት ይችላሉ ( ገቢ ፥ ወጪ ፥ አጠቃቀም ፥ እርዳታ )${extraLine}`,
+      `👋 *Welcome to Musika Bingo!*\n\n` +
+        `Use the menu buttons below for quick access to *Play*, *Deposit*, *Withdraw*, *Instructions*, or *Support*.${bonusEn}` +
+        DIVIDER +
+        `👋 *እንኳን ወደ ሙዚቃ ቢንጎ በደህና መጡ!*\n\n` +
+        `ከታች ያሉትን የ Menu ቁልፎች በመጠቀም ፈጣን አገልግሎቶችን (መጫወት፣ ገቢ፣ ወጪ፣ አጠቃቀም እና እርዳታ) ማግኘት ይችላሉ።${bonusAm}`,
       {
         parse_mode: 'Markdown',
         reply_markup: persistentMenuKeyboard
@@ -563,11 +572,13 @@ if (botToken) {
 
     await bot.sendMessage(
       chatId,
-      `🎮 Tap **PLAY NOW** below to enter the live Bingo room and win real cash prizes (ሽልማቶችን)!\n🎮 PLAY NOW ሚለውን በመንካት ወደ ጨዋታው ቀጥታ በመግባት ትክክለኛ ገንዘብ ያሸንፉ`,
+      `🎮 Tap *PLAY NOW* below to enter the live Bingo room and win real cash prizes!` +
+        DIVIDER +
+        `🎮 ከታች ያለውን *PLAY NOW (አሁን ለመጫወት)* ቁልፍ በመንካት ወደ ቀጥታ የቢንጎ ጨዋታ በመግባት ትክክለኛ ገንዘብ (ሽልማቶችን) ያሸንፉ!`,
       {
         parse_mode: 'Markdown',
         reply_markup: {
-          inline_keyboard: [[{ text: '🎮 PLAY NOW ( አሁን ለመጫወት )', web_app: { url: WEB_APP_URL } }]]
+          inline_keyboard: [[{ text: '🎮 PLAY NOW (አሁን ለመጫወት)', web_app: { url: WEB_APP_URL } }]]
         }
       }
     );
@@ -578,6 +589,7 @@ if (botToken) {
     const userId = String(msg.from.id);
     const username = msg.from.username ? `@${msg.from.username}` : msg.from.first_name || 'Player';
     knownUsernames.set(userId, username);
+    db.registerUser(userId, username);
 
     if (msg.chat.type === 'private') {
       db.saveChatId(chatId);
@@ -593,7 +605,13 @@ if (botToken) {
           try {
             await bot.sendMessage(
               Number(referrerId),
-              `🎉 *Referral Reward!*\n\n${username} joined using your invite link.\n\n💰 *+${reward} ETB* bonus cash has been credited to your locked wallet! Play cards to unlock it to real cash.`,
+              `🎉 *Referral Reward!*\n\n` +
+                `${username} joined using your invite link.\n` +
+                `💰 *+${reward} ETB* bonus cash has been credited to your Bonus Wallet! Play cards to unlock it to withdrawable cash.` +
+                DIVIDER +
+                `🎉 *የጓደኛ ግብዣ ሽልማት!*\n\n` +
+                `${username} በእርስዎ የግብዣ ሊንክ ተመዝግቧል።\n` +
+                `💰 *+${reward} ብር* የቦነስ ሂሳብ ወደ ቦነስ ዋሌትዎ ገብቷል! ካርዶችን በመጫወት ወደ ዋናው (ወጪ የሚሆን) ሂሳብዎ ይቀይሩት።`,
               { parse_mode: 'Markdown' }
             );
           } catch (err) {}
@@ -604,7 +622,11 @@ if (botToken) {
     if (!db.hasPhoneNumber(userId)) {
       return bot.sendMessage(
         chatId,
-        `📱 *Quick Verification Required*\n\nPlease tap the **Share Contact** button below to verify your account and unlock Musika Bingo.\n\nእባክዎን አካውንትዎን ለማረጋገጥ እና ጨዋታውን ለመጀመር ከታች ያለውን **Share Contact (ስልክ ቁጥር ያጋሩ)** ቁልፍ ይንኩ።`,
+        `📱 *Quick Verification Required*\n\n` +
+          `Please tap the *Share Contact* button below to verify your phone number and unlock Musika Bingo.` +
+          DIVIDER +
+          `📱 *ፈጣን የስልክ ቁጥር ማረጋገጫ*\n\n` +
+          `አካውንትዎን ለማረጋገጥ እና ሙዚቃ ቢንጎን ለመጀመር እባክዎን ከታች ያለውን *Share Contact (ስልክ ቁጥር ያጋሩ)* ቁልፍ ይንኩ።`,
         {
           parse_mode: 'Markdown',
           reply_markup: shareContactKeyboard
@@ -613,45 +635,64 @@ if (botToken) {
     }
 
     const welcome = db.claimWelcomeBonus(userId);
-    const welcomeBonusLine = welcome.claimed
+    const bonusEn = welcome.claimed
       ? `\n\n🎁 *New User Bonus:* +${welcome.amount} ETB has been added to your Bonus Wallet!`
       : '';
+    const bonusAm = welcome.claimed
+      ? `\n\n🎁 *የአዲስ ተመዝጋቢ ቦነስ:* +${welcome.amount} ብር ወደ ቦነስ ዋሌትዎ ገብቷል!`
+      : '';
 
-    await sendMainWelcome(chatId, welcomeBonusLine);
+    await sendMainWelcome(chatId, bonusEn, bonusAm);
   });
 
   bot.on('contact', async (msg: any) => {
     const chatId = msg.chat.id;
     const userId = String(msg.from.id);
+    const username = msg.from.username ? `@${msg.from.username}` : msg.from.first_name || 'Player';
     const contact = msg.contact;
 
     if (!contact || String(contact.user_id) !== userId) {
       return bot.sendMessage(
         chatId,
-        '❌ Please use the **Share Contact** button below to share your own phone number.',
+        `❌ Please use the *Share Contact* button below to share your own phone number.` +
+          DIVIDER +
+          `❌ እባክዎን የራስዎን ስልክ ቁጥር ለማጋራት ከታች ያለውን *Share Contact (ስልክ ቁጥር ያጋሩ)* ቁልፍ ይንኩ።`,
         { parse_mode: 'Markdown', reply_markup: shareContactKeyboard }
       );
     }
 
+    knownUsernames.set(userId, username);
+    db.registerUser(userId, username, contact.phone_number);
     db.setPhoneNumber(userId, contact.phone_number);
+
     const welcome = db.claimWelcomeBonus(userId);
-    const welcomeBonusLine = welcome.claimed
+    const bonusEn = welcome.claimed
       ? `\n\n🎁 *New User Bonus:* +${welcome.amount} ETB has been added to your Bonus Wallet!`
+      : '';
+    const bonusAm = welcome.claimed
+      ? `\n\n🎁 *የአዲስ ተመዝጋቢ ቦነስ:* +${welcome.amount} ብር ወደ ቦነስ ዋሌትዎ ገብቷል!`
       : '';
 
     await bot.sendMessage(
       chatId,
-      `✅ *Phone Number Verified!* (${contact.phone_number})\nስልክ ቁጥርዎ በተሳካ ሁኔታ ተረጋግጧል።`,
+      `✅ *Phone Number Verified!* (${contact.phone_number})` +
+        DIVIDER +
+        `✅ *ስልክ ቁጥርዎ በተሳካ ሁኔታ ተረጋግጧል!* (${contact.phone_number})`,
       { parse_mode: 'Markdown' }
     );
 
-    await sendMainWelcome(chatId, welcomeBonusLine);
+    await sendMainWelcome(chatId, bonusEn, bonusAm);
   });
 
   bot.onText(/\/help/, (msg: any) => {
     bot.sendMessage(
       msg.chat.id,
-      '📞 Customer Support: @kirubel2005\n\nIf you have any issues with deposits or withdrawals, please contact support. ምንም አይነት ጥያቄ ወይም አስተያየት ካሎት በ @kirubel2005 ቴሌግራም አካውንት ማናገር ይችላሉ'
+      `📞 *Customer Support:* @kirubel2005\n\n` +
+        `If you have any questions or issues with deposits, withdrawals, or gameplay, please contact our support team.` +
+        DIVIDER +
+        `📞 *የደንበኞች አገልግሎት:* @kirubel2005\n\n` +
+        `ስለ ገቢ፣ ወጪ ወይም ጨዋታው ማንኛውም ጥያቄ ወይም አስተያየት ካለዎት በ @kirubel2005 ቴሌግራም አካውንት ማናገር ይችላሉ።`,
+      { parse_mode: 'Markdown' }
     );
   });
 
@@ -660,6 +701,12 @@ if (botToken) {
     const content = (msg.text || msg.caption || '').trim();
     const chatId = msg.chat.id;
     const userId = String(msg.from?.id || '');
+    const username = msg.from?.username ? `@${msg.from.username}` : msg.from?.first_name || 'Player';
+
+    if (userId) {
+      knownUsernames.set(userId, username);
+      db.registerUser(userId, username);
+    }
 
     if (content.startsWith('/askcontact')) {
       const parts = content.split(' ');
@@ -677,7 +724,11 @@ if (botToken) {
         try {
           await bot.sendMessage(
             targetChatId,
-            `📱 *Account Security Update (Musika Bingo)*\n\nPlease tap the **Share Contact** button below to verify your phone number for faster deposits, withdrawals, and account security.\n\nፈጣን ገቢ እና ወጪ ለማግኘት እባክዎን ከታች ያለውን **Share Contact (ስልክ ቁጥር ያጋሩ)** ቁልፍ በመንካት ስልክ ቁጥርዎን ያረጋግጡ።`,
+            `📱 *Account Security Update – Musika Bingo*\n\n` +
+              `Please tap the *Share Contact* button below to verify your phone number for faster deposits, withdrawals, and account security.` +
+              DIVIDER +
+              `📱 *የአካውንት ደህንነት ማሻሻያ – ሙዚቃ ቢንጎ*\n\n` +
+              `ፈጣን ገቢ እና ወጪ ለማግኘት እንዲሁም አካውንትዎን ለመጠበቅ እባክዎን ከታች ያለውን *Share Contact (ስልክ ቁጥር ያጋሩ)* ቁልፍ በመንካት ስልክ ቁጥርዎን ያረጋግጡ።`,
             { parse_mode: 'Markdown', reply_markup: shareContactKeyboard }
           );
           sentCount++;
@@ -691,50 +742,64 @@ if (botToken) {
     if (!content.startsWith('/post') && !db.hasPhoneNumber(userId)) {
       return bot.sendMessage(
         chatId,
-        `📱 Please share your phone number first using the button below to continue.\nእባክዎን ለመቀጠል ከታች ያለውን ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ።`,
-        { reply_markup: shareContactKeyboard }
+        `📱 Please share your phone number first using the button below to continue.` +
+          DIVIDER +
+          `📱 እባክዎን ለመቀጠል ከታች ያለውን *Share Contact (ስልክ ቁጥር ያጋሩ)* ቁልፍ በመንካት ስልክ ቁጥርዎን ያጋሩ።`,
+        { parse_mode: 'Markdown', reply_markup: shareContactKeyboard }
       );
     }
 
     if (content.startsWith('🎮 Play')) {
-      return bot.sendMessage(chatId, '🎮 *Musika Bingo Live Room*\n\nTap below to pick your cards and play:', {
-        parse_mode: 'Markdown',
-        reply_markup: {
-          inline_keyboard: [[{ text: '🚀 Launch Musika Bingo', web_app: { url: WEB_APP_URL } }]]
+      return bot.sendMessage(
+        chatId,
+        `🎮 *Musika Bingo Live Room*\n\n` +
+          `Tap the button below to pick your cards and win real cash prizes!` +
+          DIVIDER +
+          `🎮 *የሙዚቃ ቢንጎ ቀጥታ መጫወቻ*\n\n` +
+          `ካርድዎን ለመምረጥ እና ትክክለኛ ገንዘብ (ሽልማቶችን) ለማሸነፍ ከታች ያለውን ቁልፍ ይንኩ 👇`,
+        {
+          parse_mode: 'Markdown',
+          reply_markup: {
+            inline_keyboard: [[{ text: '🚀 Launch Musika Bingo (አሁን ይጫወቱ)', web_app: { url: WEB_APP_URL } }]]
+          }
         }
-      });
+      );
     }
 
     if (content.startsWith('💳 Deposit')) {
       const s = db.getSettings();
       const minDep = Number(s.minDeposit ?? 50);
       const depositAccounts = (db.getPaymentAccounts() || []).filter((a: any) => a.type === 'DEPOSIT');
-      const accountsText =
+      const accountsTextEn =
         depositAccounts.length > 0
           ? depositAccounts.map((a: any) => `• *${a.provider}*: \`${a.accountNumber}\` (${a.accountName})`).join('\n')
           : '• Open the Web App Cashier to view active deposit accounts.';
+      const accountsTextAm =
+        depositAccounts.length > 0
+          ? depositAccounts.map((a: any) => `• *${a.provider}*: \`${a.accountNumber}\` (${a.accountName})`).join('\n')
+          : '• ንቁ የሆኑ የክፍያ አካውንቶችን ለማየት አፑን ይክፈቱ።';
 
       return bot.sendMessage(
         chatId,
         `💳 *Deposit Instructions*\n\n` +
           `• *Minimum Deposit:* ${minDep} ETB\n\n` +
-          `*Available Accounts:*\n${accountsText}\n\n` +
+          `*Available Accounts:*\n${accountsTextEn}\n\n` +
           `1. Transfer your deposit amount to one of the accounts above.\n` +
-          `2. Open the game, tap your **Wallet / Cashier**, and submit either your **Transaction Ref (ID)** or upload a **Payment Screenshot**.\n\n` +
-          `💳 ገንዘብ ገቢ አደራረግ\n\n` +
-          `• ትንሹ ገቢ ማረግ ሚቻለው ፡ ${minDep} ብር ነው\n\n` +
-          `1፥ ገቢ ሚደረግበት አካውንት ትመርጣላቹ ፡\n${accountsText}\n\n` +
-          `2፥ ገቢ ማድረግ ምትፈልጉትን ገንዘብ ከላይ ባለው አካውንት ማስገባት\n\n` +
-          `3፥ 🎮 PLAY NOW በምንካት ወደ ውስጥ ይገቡና " + " ይቺን ምልክት ወይም "Deposit" ሚለውን መንካት\n\n` +
-          `4፥ ሚሞላ ቦታ ይመጣል\n` +
-          `- የመጀመሪያው ላይ ያስገባቹትን ገንዘብ መጠን መሙላት\n` +
-          `- ሁለተኛው ላይ የክፍያ አማራጭ መምረጥ\n` +
-          `- እዚ ጋር ክፈለጋቹ ደረሰኝ ቁጥር አስገቡ ካልሆን እሱን ዘላቹት ቀፃዩ ላይ በመሄድ የከፈላቹበትን ፎቶ (Screenshot) ማስገባት\n` +
-          `- submit ሚለውን መንካት`,
+          `2. Open the game, tap your *Wallet / Cashier* (or *+*), and enter the amount.\n` +
+          `3. Select your payment method and enter your *Transaction ID* or upload a *Payment Screenshot*.\n` +
+          `4. Tap *Submit* for fast approval.` +
+          DIVIDER +
+          `💳 *ገንዘብ ገቢ አደራረግ መመሪያ*\n\n` +
+          `• *ትንሹ ገቢ ማድረግ የሚቻለው:* ${minDep} ብር ነው\n\n` +
+          `*ገቢ የሚደረግባቸው አካውንቶች:*\n${accountsTextAm}\n\n` +
+          `1፥ ከላይ ካሉት አካውንቶች አንዱን መርጠው ማስገባት የሚፈልጉትን የገንዘብ መጠን ያስተላልፉ።\n` +
+          `2፥ 🎮 *PLAY NOW* በመንካት ወደ ጨዋታው ይግቡና *"+"* ምልክት ወይም *Wallet / Deposit* የሚለውን ይንኩ።\n` +
+          `3፥ ያስገቡትን የገንዘብ መጠን ይሙሉ እና የክፍያ አማራጭ (Telebirr / CBE) ይምረጡ።\n` +
+          `4፥ የደረሰኝ ቁጥር (Transaction ID) ያስገቡ ወይም የከፈሉበትን *Screenshot* ይላኩና *Submit* የሚለውን ይንኩ።`,
         {
           parse_mode: 'Markdown',
           reply_markup: {
-            inline_keyboard: [[{ text: '💳 Open Cashier in App', web_app: { url: WEB_APP_URL } }]]
+            inline_keyboard: [[{ text: '💳 Open Cashier in App (ገቢ ለማድረግ)', web_app: { url: WEB_APP_URL } }]]
           }
         }
       );
@@ -751,12 +816,20 @@ if (botToken) {
           `• *Your Cash Balance:* ${currentBal} ETB\n` +
           `• *Minimum Withdrawal:* ${minWith} ETB\n\n` +
           `1. Tap the button below to open Musika Bingo.\n` +
-          `2. Open the **Cashier** and switch to the **Withdraw** tab.\n` +
-          `3. Select your payment method, enter your Account Name & Phone/Account Number, and submit.`,
+          `2. Open the *Wallet / Cashier* and switch to the *Withdraw* tab.\n` +
+          `3. Select your payment method, enter your Account Name and Phone/Account Number, and tap *Withdraw*.` +
+          DIVIDER +
+          `🏦 *ገንዘብ ወጪ አደራረግ መመሪያ*\n\n` +
+          `• *ያለዎት ቀሪ ሂሳብ (Cash):* ${currentBal} ብር\n` +
+          `• *ትንሹ ወጪ ማድረግ የሚቻለው:* ${minWith} ብር ነው\n\n` +
+          `1፥ ከታች ያለውን ቁልፍ በመንካት ወደ ሙዚቃ ቢንጎ ይግቡ።\n` +
+          `2፥ *Wallet* የሚለውን በመንካት ወደ *Withdraw (ወጪ)* ገጽ ይሂዱ።\n` +
+          `3፥ የክፍያ አማራጭ ይምረጡ (Telebirr / CBE)፣ የአካውንት ስም እና ስልክ/አካውንት ቁጥር ያስገቡ።\n` +
+          `4፥ *Withdraw* የሚለውን ሲነኩ አድሚን አረጋግጦ ወዲያውኑ ይልክልዎታል።`,
         {
           parse_mode: 'Markdown',
           reply_markup: {
-            inline_keyboard: [[{ text: '🏦 Open Withdrawal Cashier', web_app: { url: WEB_APP_URL } }]]
+            inline_keyboard: [[{ text: '🏦 Open Withdrawal Cashier (ወጪ ለማድረግ)', web_app: { url: WEB_APP_URL } }]]
           }
         }
       );
@@ -770,16 +843,23 @@ if (botToken) {
 
       return bot.sendMessage(
         chatId,
-        `📖 *Musika Bingo (ሙዚቃ ቢንጎ) – Complete Guide*\n\n` +
-          `1️⃣ *Select Cards:* During the lobby countdown, pick between 1 and 4 Bingo cards (${cardStake} ETB per card).\n` +
-          `2️⃣ *Match Numbers:* Once the round starts, numbers (1–75) are called automatically.\n` +
-          `3️⃣ *Claim Bingo:* Complete a horizontal, vertical, diagonal, or 4-corners line first and tap **BINGO** to win the Net Prize Pool!\n` +
+        `📖 *Musika Bingo – Complete Game Guide*\n\n` +
+          `1️⃣ *Select Cards:* During the lobby countdown, choose between 1 and 4 Bingo cards (${cardStake} ETB per card) using your Cash or Bonus wallet.\n` +
+          `2️⃣ *Match Numbers:* When the countdown ends, numbers (1–75) are called automatically on the live board.\n` +
+          `3️⃣ *Claim Bingo:* Complete a horizontal, vertical, diagonal, or 4-corners line first and tap *BINGO* to win the Net Prize Pool!\n` +
           `4️⃣ *Deposits & Withdrawals:* Minimum deposit is *${minDep} ETB* (requires Transaction ID or receipt screenshot). Minimum withdrawal is *${minWith} ETB*.\n` +
-          `5️⃣ *Invite & Earn:* Share your referral link from your profile to earn bonus balance!`,
+          `5️⃣ *Invite & Earn:* Share your invite link from the *Profile* page to earn bonus cash whenever friends join!` +
+          DIVIDER +
+          `📖 *የሙዚቃ ቢንጎ – ሙሉ የአጠቃቀም መመሪያ*\n\n` +
+          `1️⃣ *ካርድ መምረጥ:* የመቆያ ሰዓቱ (Lobby) ከማለቁ በፊት በዋናው (Cash) ወይም በቦነስ (Bonus) ሂሳብዎ ከ1 እስከ 4 የቢንጎ ካርዶችን ይምረጡ (የአንድ ካርድ ዋጋ ${cardStake} ብር ነው)።\n` +
+          `2️⃣ *ቁጥሮችን መከታተል:* የመቆያ ሰዓቱ ሲያልቅ ከ1 እስከ 75 ያሉ ቁጥሮች በራስ-ሰር እየተጠሩ በቦርዱ ላይ ይበራሉ።\n` +
+          `3️⃣ *ቢንጎ ማለት (ማሸነፍ):* ወደ ጎን፣ ወደ ታች፣ ሰያፍ (Diagonal) ወይም አራቱን ማዕዘናት ቀድመው ሲጨርሱ *BINGO* የሚለውን ቁልፍ በመንካት ሽልማቶችን ያሸንፉ!\n` +
+          `4️⃣ *ገቢ እና ወጪ:* ትንሹ ገቢ *${minDep} ብር* (የደረሰኝ ቁጥር ወይም Screenshot ያስፈልጋል)፣ ትንሹ ወጪ *${minWith} ብር* ነው።\n` +
+          `5️⃣ *ጓደኛ ይጋብዙ:* ከ *Profile* ገጽዎ የግብዣ ሊንክዎን ለጓደኞችዎ በማጋራት ተጨማሪ የቦነስ ገንዘብ ያግኙ!`,
         {
           parse_mode: 'Markdown',
           reply_markup: {
-            inline_keyboard: [[{ text: '🎮 Play Musika Bingo Now', web_app: { url: WEB_APP_URL } }]]
+            inline_keyboard: [[{ text: '🎮 Play Musika Bingo Now (አሁን ይጫወቱ)', web_app: { url: WEB_APP_URL } }]]
           }
         }
       );
@@ -788,7 +868,12 @@ if (botToken) {
     if (content.startsWith('📞 Support')) {
       return bot.sendMessage(
         chatId,
-        `📞 *Customer Support*\n\nFor fast help with deposits, withdrawals, or game questions, contact our support team: @kirubel2005`
+        `📞 *Customer Support*\n\n` +
+          `For fast help with deposits, withdrawals, or any game questions, contact our support team: @kirubel2005` +
+          DIVIDER +
+          `📞 *የደንበኞች አገልግሎት (እርዳታ)*\n\n` +
+          `ስለ ገቢ፣ ወጪ ወይም ጨዋታው ማንኛውም ጥያቄ ወይም እገዛ ካስፈለገዎት የደንበኞች አገልግሎታችንን በ @kirubel2005 ያናግሩ።`,
+        { parse_mode: 'Markdown' }
       );
     }
 
@@ -814,7 +899,7 @@ if (botToken) {
             const videoId = msg.video.file_id;
             await bot.sendVideo(targetChatId, videoId, { caption: actualMessage, parse_mode: 'Markdown' });
           } else {
-            await bot.sendMessage(targetChatId, `📢 **Update:**\n\n${actualMessage}`, { parse_mode: 'Markdown' });
+            await bot.sendMessage(targetChatId, `📢 *Update:*\n\n${actualMessage}`, { parse_mode: 'Markdown' });
           }
           sentCount++;
         } catch (err) {}
