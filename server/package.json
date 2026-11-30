@@ -15,23 +15,13 @@
     "test:room": "tsc && node dist/tests/verifyRoomLoop.js",
     "test:wallet": "tsc && node dist/tests/verifyWalletLogic.js",
     "test:admin": "tsc && node dist/tests/verifyAdminLogic.js",
-    "start": "tsc && node dist/src/server.js"
+    "start": "node dist/src/server.js"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "description": "",
   "dependencies": {
-    "cors": "^2.8.6",
-    "dotenv": "^18.0.8",
-    "express": "^5.2.1",
-    "jsonwebtoken": "^9.0.3",
-    "mongoose": "^9.11.2",
-    "node-telegram-bot-api": "^0.66.0",
-    "pg": "^8.23.1",
-    "ws": "^8.22.0"
-  },
-  "devDependencies": {
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
     "@types/jsonwebtoken": "^9.0.10",
@@ -39,7 +29,17 @@
     "@types/node-telegram-bot-api": "^0.64.15",
     "@types/pg": "^8.23.1",
     "@types/ws": "^8.18.2",
-    "ts-node": "^10.9.2",
-    "typescript": "^7.0.2"
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.8",
+    "express": "^5.2.1",
+    "jsonwebtoken": "^9.0.3",
+    "mongoose": "^9.11.2",
+    "node-telegram-bot-api": "^0.66.0",
+    "pg": "^8.23.1",
+    "typescript": "^7.0.2",
+    "ws": "^8.22.0"
+  },
+  "devDependencies": {
+    "ts-node": "^10.9.2"
   }
 }
