@@ -99,7 +99,7 @@ export const GameView: React.FC<GameViewProps> = ({
         </div>
 
         <div className="text-right">
-          <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider block">POT PRIZE</span>
+          <span className="text-[8px] text-gray-400 font-bold uppercase tracking-wider block">ደራሽ</span>
           <span className="text-sm font-black text-[#F59E0B]">
             {totalPool.toFixed(1)} <span className="text-[9px] text-gray-400 font-normal">ETB</span>
           </span>

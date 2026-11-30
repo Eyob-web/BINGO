@@ -2,12 +2,14 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   Users, DollarSign, Clock, Settings, Trash2, Check, X, Edit2,
   ShieldAlert, Lock, TrendingUp, TrendingDown, Wallet, Calendar,
-  Search, Bell, Eye
+  Search, Bell, Eye, Gift, Zap
 } from 'lucide-react';
 
-// Use Render URL in production or localhost:4000 locally
-const API_BASE = 'https://hagere-bingo-server.onrender.com';
-// const API_BASE = 'http://localhost:4000';
+// Automatically switch between local backend and live Koyeb backend
+const API_BASE =
+  window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+    ? 'http://localhost:4000'
+    : 'https://your-musika-app-name.koyeb.app'; // <-- Replace with your actual Koyeb URL
 
 const getTodayDateString = () => {
   const now = new Date();
@@ -73,7 +75,7 @@ export default function AdminApp() {
 
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
-  // GAME & CASHIER LIMIT VARIABLES
+  // GAME, CASHIER LIMITS & BONUS PROMOTION VARIABLES
   const [lobbyDuration, setLobbyDuration] = useState<string | number>(60);
   const [stakePerCard, setStakePerCard] = useState<string | number>(10);
   const [minCards, setMinCards] = useState<string | number>(2);
@@ -83,6 +85,10 @@ export default function AdminApp() {
   const [wageringMultiplier, setWageringMultiplier] = useState<string | number>(3);
   const [minDeposit, setMinDeposit] = useState<string | number>(50);
   const [minWithdrawal, setMinWithdrawal] = useState<string | number>(100);
+  const [welcomeBonusAmount, setWelcomeBonusAmount] = useState<string | number>(0);
+  const [firstDepositBonusPercent, setFirstDepositBonusPercent] = useState<string | number>(0);
+  const [happyHourEnabled, setHappyHourEnabled] = useState<boolean>(false);
+  const [happyHourBonusPercent, setHappyHourBonusPercent] = useState<string | number>(0);
 
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
   const [accForm, setAccForm] = useState({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
@@ -110,6 +116,10 @@ export default function AdminApp() {
       setWageringMultiplier(d.wageringMultiplier || 3);
       setMinDeposit(d.minDeposit ?? 50);
       setMinWithdrawal(d.minWithdrawal ?? 100);
+      setWelcomeBonusAmount(d.welcomeBonusAmount ?? 0);
+      setFirstDepositBonusPercent(d.firstDepositBonusPercent ?? 0);
+      setHappyHourEnabled(Boolean(d.happyHourEnabled));
+      setHappyHourBonusPercent(d.happyHourBonusPercent ?? 0);
     } catch (e) {}
   };
 
@@ -173,7 +183,6 @@ export default function AdminApp() {
     };
   }, [dashboardDate, history, stats]);
 
-  // History strictly shows only APPROVED transactions
   const filteredHistory = useMemo(() => {
     return history
       .filter(tx => {
@@ -194,6 +203,7 @@ export default function AdminApp() {
         ...existing,
         id: String(p.id),
         username: p.username || existing.username || 'Player',
+        phoneNumber: p.phoneNumber || existing.phoneNumber || '',
         balance: Number(p.balance ?? existing.balance ?? 0),
         bonusBalance: Number(p.bonusBalance ?? existing.bonusBalance ?? 0),
         cards: Number(p.cards ?? existing.cards ?? 0),
@@ -208,7 +218,8 @@ export default function AdminApp() {
         const matchesQuery =
           !q ||
           String(u.username || '').toLowerCase().includes(q) ||
-          String(u.id || '').toLowerCase().includes(q);
+          String(u.id || '').toLowerCase().includes(q) ||
+          String(u.phoneNumber || '').toLowerCase().includes(q);
 
         if (!matchesQuery) return false;
         if (userFilter === 'ONLINE') return Boolean(u.isOnline);
@@ -295,10 +306,24 @@ export default function AdminApp() {
         wageringMultiplier: Number(wageringMultiplier),
         minDeposit: Number(minDeposit),
         minWithdrawal: Number(minWithdrawal),
+        welcomeBonusAmount: Number(welcomeBonusAmount),
+        firstDepositBonusPercent: Number(firstDepositBonusPercent),
+        happyHourEnabled: Boolean(happyHourEnabled),
+        happyHourBonusPercent: Number(happyHourBonusPercent),
         systemWinEnabled: stats.systemWinEnabled
       })
     });
     alert('Settings Applied Successfully!');
+  };
+
+  const handleResetLeaderboard = async () => {
+    if (!confirm('Reset the Mon–Sun Top Winners Leaderboard now?')) return;
+    try {
+      await fetch(`${API_BASE}/api/admin/leaderboard/reset`, { method: 'POST' });
+      alert('Weekly Leaderboard reset successfully!');
+    } catch (e) {
+      alert('Failed to reset leaderboard.');
+    }
   };
 
   const handleSaveAccount = async (e: React.FormEvent) => {
@@ -322,7 +347,7 @@ export default function AdminApp() {
           <div className="w-16 h-16 bg-amber-500/10 border border-amber-500/30 rounded-full flex items-center justify-center mx-auto mb-6">
             <Lock className="w-8 h-8 text-amber-500" />
           </div>
-          <h1 className="text-2xl font-black text-white mb-2 tracking-wider">SECURE LOGIN</h1>
+          <h1 className="text-2xl font-black text-white mb-2 tracking-wider">MUSIKA BINGO SECURE LOGIN</h1>
           <p className="text-xs text-gray-500 mb-8 uppercase tracking-widest">Admin Authorization Required</p>
 
           <form onSubmit={handleLogin} className="space-y-4">
@@ -352,7 +377,13 @@ export default function AdminApp() {
         {/* TOP HEADER & NAVIGATION */}
         <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] flex flex-wrap gap-4 justify-between items-center shadow-lg">
           <div className="flex items-center space-x-3">
-            <h1 className="text-xl font-black text-amber-400 tracking-wider">GOJJO BINGO COMMAND</h1>
+            <h1 className="text-xl font-black text-amber-400 tracking-wider">MUSIKA BINGO COMMAND</h1>
+            {happyHourEnabled && (
+              <span className="flex items-center space-x-1 px-2.5 py-1 bg-purple-500/20 border border-purple-500/50 rounded-full text-purple-300 text-xs font-black">
+                <Zap className="w-3.5 h-3.5" />
+                <span>HAPPY HOUR +{happyHourBonusPercent}%</span>
+              </span>
+            )}
             {totalPendingCount > 0 && (
               <button
                 onClick={() => setActiveTab('CASHIER')}
@@ -598,7 +629,7 @@ export default function AdminApp() {
                   <input
                     value={userSearch}
                     onChange={e => setUserSearch(e.target.value)}
-                    placeholder="Search by @username or User ID..."
+                    placeholder="Search by @username, User ID, or phone..."
                     className="w-full bg-[#0E131F] border border-[#222E44] rounded-xl pl-9 pr-4 py-2 text-xs text-white focus:outline-none focus:border-amber-500"
                   />
                 </div>
@@ -628,6 +659,7 @@ export default function AdminApp() {
                     <tr>
                       <th className="p-3 rounded-tl-lg">User ID</th>
                       <th className="p-3">Username</th>
+                      <th className="p-3">Phone</th>
                       <th className="p-3">Status</th>
                       <th className="p-3">Cash Balance</th>
                       <th className="p-3">Bonus Balance</th>
@@ -639,6 +671,13 @@ export default function AdminApp() {
                       <tr key={u.id} className="hover:bg-[#0E131F] transition-colors">
                         <td className="p-3 font-mono text-gray-400">{u.id}</td>
                         <td className="p-3 font-bold text-white">{u.username}</td>
+                        <td className="p-3 font-mono">
+                          {u.phoneNumber ? (
+                            <span className="text-blue-400 font-bold">{u.phoneNumber}</span>
+                          ) : (
+                            <span className="text-gray-600 text-[10px] uppercase font-bold">Not Verified</span>
+                          )}
+                        </td>
                         <td className="p-3">
                           <span className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${u.isOnline ? 'bg-emerald-500/20 text-emerald-400' : 'bg-gray-800 text-gray-400'}`}>
                             {u.isOnline ? 'ONLINE' : 'OFFLINE'}
@@ -662,7 +701,7 @@ export default function AdminApp() {
                     ))}
                     {filteredUsers.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="p-8 text-center text-gray-500 font-bold uppercase">
+                        <td colSpan={7} className="p-8 text-center text-gray-500 font-bold uppercase">
                           No matching users found.
                         </td>
                       </tr>
@@ -815,18 +854,19 @@ export default function AdminApp() {
         {activeTab === 'SETTINGS' && (
           <div className="space-y-6">
             <div className="bg-[#111726] p-5 rounded-xl border border-[#1E293B] shadow-lg">
-              <h2 className="text-sm font-black text-amber-400 uppercase tracking-widest mb-5 border-b border-[#1E293B] pb-3">Casino Engine, Cashier Limits & Wagering Rules</h2>
+              <h2 className="text-sm font-black text-amber-400 uppercase tracking-widest mb-5 border-b border-[#1E293B] pb-3">Casino Engine, Cashier Limits & Bonus Promotions</h2>
               <form onSubmit={handleSaveSettings} className="space-y-5">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                  {/* CASHIER LIMITS & REFERRAL */}
                   <div className="p-4 bg-emerald-500/5 border border-emerald-500/20 rounded-xl space-y-4">
-                    <h3 className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center"><Wallet className="w-4 h-4 mr-2" /> Cashier Limits & Referral Engine</h3>
-                    <div className="grid grid-cols-2 gap-4">
+                    <h3 className="text-xs font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center"><Wallet className="w-4 h-4 mr-2" /> Cashier & Referral</h3>
+                    <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="text-xs text-gray-400 mb-1 block">Min Deposit (ETB)</label>
                         <input type="number" value={minDeposit} onChange={e => setMinDeposit(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
                       </div>
                       <div>
-                        <label className="text-xs text-gray-400 mb-1 block">Min Withdrawal (ETB)</label>
+                        <label className="text-xs text-gray-400 mb-1 block">Min Withdraw (ETB)</label>
                         <input type="number" value={minWithdrawal} onChange={e => setMinWithdrawal(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
                       </div>
                     </div>
@@ -837,13 +877,46 @@ export default function AdminApp() {
                     <div>
                       <label className="text-xs text-gray-400 mb-1 block">Wagering Multiplier (x)</label>
                       <input type="number" value={wageringMultiplier} onChange={e => setWageringMultiplier(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
-                      <p className="text-[10px] text-gray-500 mt-1">If Bonus is {referralBonus} and Multiplier is {wageringMultiplier}, player must wager {Number(referralBonus) * Number(wageringMultiplier) || 0} ETB to unlock cash.</p>
+                      <p className="text-[10px] text-gray-500 mt-1">Bonus × {wageringMultiplier}x wagered unlocks to Cash.</p>
                     </div>
                   </div>
 
+                  {/* PROMOTIONS: WELCOME BONUS, FIRST DEPOSIT & HAPPY HOUR */}
+                  <div className="p-4 bg-purple-500/5 border border-purple-500/20 rounded-xl space-y-4">
+                    <h3 className="text-xs font-bold text-purple-400 uppercase tracking-wider mb-2 flex items-center"><Gift className="w-4 h-4 mr-2" /> Bonuses & Happy Hour</h3>
+                    <div>
+                      <label className="text-xs text-gray-400 mb-1 block">New User Welcome Bonus (ETB)</label>
+                      <input type="number" min="0" value={welcomeBonusAmount} onChange={e => setWelcomeBonusAmount(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
+                      <p className="text-[10px] text-gray-500 mt-1">Set to 0 to disable. Credited once to brand new accounts.</p>
+                    </div>
+                    <div>
+                      <label className="text-xs text-gray-400 mb-1 block">First Deposit Bonus (%)</label>
+                      <input type="number" min="0" value={firstDepositBonusPercent} onChange={e => setFirstDepositBonusPercent(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
+                    </div>
+                    <div className="pt-1 border-t border-purple-500/20 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-purple-300 flex items-center"><Zap className="w-3.5 h-3.5 mr-1" /> Happy Hour Mode</span>
+                        <button
+                          type="button"
+                          onClick={() => setHappyHourEnabled(!happyHourEnabled)}
+                          className={`px-3 py-1 rounded-lg text-[10px] font-black uppercase transition-colors ${
+                            happyHourEnabled ? 'bg-purple-500 text-white' : 'bg-[#0E131F] text-gray-400 border border-[#222E44]'
+                          }`}
+                        >
+                          {happyHourEnabled ? 'ACTIVE (ON)' : 'OFF'}
+                        </button>
+                      </div>
+                      <div>
+                        <label className="text-xs text-gray-400 mb-1 block">Happy Hour Extra Bonus (%)</label>
+                        <input type="number" min="0" value={happyHourBonusPercent} onChange={e => setHappyHourBonusPercent(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* GAME MECHANICS */}
                   <div className="p-4 bg-amber-500/5 border border-amber-500/20 rounded-xl space-y-4">
                     <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-2 flex items-center"><Settings className="w-4 h-4 mr-2" /> Game Mechanics</h3>
-                    <div className="grid grid-cols-2 gap-4">
+                    <div className="grid grid-cols-2 gap-3">
                       <div><label className="text-xs text-gray-400 mb-1 block">Card Price (ETB)</label><input type="number" value={stakePerCard} onChange={e => setStakePerCard(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                       <div><label className="text-xs text-gray-400 mb-1 block">House Edge (%)</label><input type="number" value={systemPercentage} onChange={e => setSystemPercentage(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                       <div><label className="text-xs text-gray-400 mb-1 block">Lobby Timer (s)</label><input type="number" value={lobbyDuration} onChange={e => setLobbyDuration(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
@@ -855,6 +928,13 @@ export default function AdminApp() {
                 <button type="submit" className="w-full py-3 bg-amber-500 hover:bg-amber-400 text-black font-black uppercase tracking-widest rounded-xl transition-transform active:scale-95 shadow-lg shadow-amber-500/20">
                   Save All Casino Rules
                 </button>
+                <button
+  type="button"
+  onClick={handleResetLeaderboard}
+  className="w-full py-2.5 bg-red-500/15 hover:bg-red-500 text-red-400 hover:text-white border border-red-500/40 font-black text-xs uppercase tracking-widest rounded-xl transition-colors"
+>
+  Reset Weekly Leaderboard Now (Auto-resets Mon 00:00)
+</button>
               </form>
             </div>
 
