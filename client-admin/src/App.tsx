@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   Users, DollarSign, Clock, Settings, Trash2, Check, X, Edit2,
   ShieldAlert, Lock, TrendingUp, TrendingDown, Wallet, Calendar,
-  Search, Bell, Eye, Gift, Zap
+  Search, Bell, Eye, Gift, Zap, Bot
 } from 'lucide-react';
 
 // Automatically switch between local backend and live Railway backend
@@ -38,6 +38,9 @@ export default function AdminApp() {
 
   const [stats, setStats] = useState<any>({
     activePlayers: 0,
+    activeBotsCount: 0,
+    botCount: 0,
+    botWinInterval: 10,
     totalPool: 0,
     remainingTime: 60,
     cardPrice: 10,
@@ -76,7 +79,7 @@ export default function AdminApp() {
 
   const [previewImage, setPreviewImage] = useState<string | null>(null);
 
-  // GAME, CASHIER LIMITS & BONUS PROMOTION VARIABLES
+  // GAME, BOT ENGINE, CASHIER LIMITS & BONUS PROMOTION VARIABLES
   const [lobbyDuration, setLobbyDuration] = useState<string | number>(60);
   const [stakePerCard, setStakePerCard] = useState<string | number>(10);
   const [minCards, setMinCards] = useState<string | number>(2);
@@ -90,6 +93,8 @@ export default function AdminApp() {
   const [firstDepositBonusPercent, setFirstDepositBonusPercent] = useState<string | number>(0);
   const [happyHourEnabled, setHappyHourEnabled] = useState<boolean>(false);
   const [happyHourBonusPercent, setHappyHourBonusPercent] = useState<string | number>(0);
+  const [botCount, setBotCount] = useState<string | number>(0);
+  const [botWinInterval, setBotWinInterval] = useState<string | number>(10);
 
   const [editingAccId, setEditingAccId] = useState<string | null>(null);
   const [accForm, setAccForm] = useState({ type: 'DEPOSIT', provider: '', accountNumber: '', accountName: '', instructions: '' });
@@ -121,6 +126,8 @@ export default function AdminApp() {
       setFirstDepositBonusPercent(d.firstDepositBonusPercent ?? 0);
       setHappyHourEnabled(Boolean(d.happyHourEnabled));
       setHappyHourBonusPercent(d.happyHourBonusPercent ?? 0);
+      setBotCount(d.botCount ?? 0);
+      setBotWinInterval(d.botWinInterval ?? 10);
     } catch (e) {}
   };
 
@@ -255,6 +262,37 @@ export default function AdminApp() {
     } catch (e) {}
   };
 
+  const handleSaveBotSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const safeBotCount = Math.min(10, Math.max(0, Math.floor(Number(botCount) || 0)));
+    const safeInterval = Math.max(0, Math.floor(Number(botWinInterval) || 0));
+    setBotCount(safeBotCount);
+    setBotWinInterval(safeInterval);
+
+    try {
+      const res = await fetch(`${API_BASE}/api/admin/bot-settings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          botCount: safeBotCount,
+          botWinInterval: safeInterval
+        })
+      }).then(r => r.json());
+
+      if (res.success) {
+        setStats((prev: any) => ({
+          ...prev,
+          botCount: res.botCount,
+          activeBotsCount: res.activeBotsCount,
+          botWinInterval: res.botWinInterval,
+          isSystemWinRound: res.isSystemWinRound
+        }));
+        loadLiveStats();
+        alert(`Bot settings saved: ${safeBotCount} bot(s), win every ${safeInterval > 0 ? safeInterval + ' match(es)' : 'manual toggle only'}.`);
+      }
+    } catch (e) {}
+  };
+
   const handleUpdateUserBalance = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingUser) return;
@@ -314,6 +352,11 @@ export default function AdminApp() {
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
+    const safeBotCount = Math.min(10, Math.max(0, Math.floor(Number(botCount) || 0)));
+    const safeInterval = Math.max(0, Math.floor(Number(botWinInterval) || 0));
+    setBotCount(safeBotCount);
+    setBotWinInterval(safeInterval);
+
     await fetch(`${API_BASE}/api/admin/config`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -332,9 +375,12 @@ export default function AdminApp() {
         firstDepositBonusPercent: Number(firstDepositBonusPercent),
         happyHourEnabled: Boolean(happyHourEnabled),
         happyHourBonusPercent: Number(happyHourBonusPercent),
+        botCount: safeBotCount,
+        botWinInterval: safeInterval,
         systemWinEnabled: stats.systemWinEnabled
       })
     });
+    loadLiveStats();
     alert('Settings Applied Successfully!');
   };
 
@@ -390,7 +436,11 @@ export default function AdminApp() {
     );
   }
 
-  const isTenthGameAuto = (stats.gamesPlayedCount || 0) > 0 && (stats.gamesPlayedCount || 0) % 10 === 0;
+  const activeInterval = Number(stats.botWinInterval ?? botWinInterval ?? 0);
+  const isIntervalWinAuto =
+    activeInterval > 0 &&
+    (stats.gamesPlayedCount || 0) > 0 &&
+    (stats.gamesPlayedCount || 0) % activeInterval === 0;
 
   return (
     <div className="min-h-screen bg-[#0A0D14] text-white p-6 font-sans">
@@ -443,34 +493,97 @@ export default function AdminApp() {
         {/* DASHBOARD TAB */}
         {activeTab === 'DASHBOARD' && (
           <div className="space-y-6">
-            <div className={`p-4 rounded-xl border flex flex-wrap items-center justify-between gap-4 transition-colors ${stats.systemWinEnabled || isTenthGameAuto ? 'bg-amber-500/10 border-amber-500/50' : 'bg-[#111726] border-[#1E293B]'}`}>
-              <div className="flex items-center space-x-3">
-                <div className={`p-2.5 rounded-xl ${stats.systemWinEnabled || isTenthGameAuto ? 'bg-amber-500 text-black' : 'bg-[#0E131F] text-gray-400'}`}>
-                  <ShieldAlert className="w-5 h-5" />
-                </div>
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <h2 className="text-sm font-black uppercase tracking-wider text-white">System Auto-Win Engine</h2>
-                    <span className={`px-2 py-0.5 text-[10px] font-black rounded uppercase ${stats.systemWinEnabled ? 'bg-emerald-500 text-black' : isTenthGameAuto ? 'bg-amber-500 text-black' : 'bg-gray-800 text-gray-400'}`}>
-                      {stats.systemWinEnabled ? 'MANUAL ON' : isTenthGameAuto ? '10TH GAME AUTO' : 'OFF (FAIR MODE)'}
-                    </span>
+            {/* MULTI-BOT & CUSTOM WIN INTERVAL ENGINE */}
+            <div className={`p-4 rounded-xl border space-y-4 transition-colors ${stats.systemWinEnabled || isIntervalWinAuto ? 'bg-amber-500/10 border-amber-500/50' : 'bg-[#111726] border-[#1E293B]'}`}>
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center space-x-3">
+                  <div className={`p-2.5 rounded-xl ${stats.systemWinEnabled || isIntervalWinAuto ? 'bg-amber-500 text-black' : 'bg-[#0E131F] text-gray-400'}`}>
+                    <Bot className="w-5 h-5" />
                   </div>
-                  <p className="text-xs text-gray-400 mt-0.5">
-                    Games Played: <strong className="text-white font-mono">{stats.gamesPlayedCount || 0}</strong> • Bot takes a real card, adds to Pot & Net Win, and wins the round.
-                  </p>
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-sm font-black uppercase tracking-wider text-white">Multi-Bot & Auto-Win Engine</h2>
+                      <span className={`px-2 py-0.5 text-[10px] font-black rounded uppercase ${stats.systemWinEnabled ? 'bg-emerald-500 text-black' : activeInterval > 0 ? 'bg-amber-500 text-black' : 'bg-gray-800 text-gray-400'}`}>
+                        {stats.systemWinEnabled
+                          ? 'MANUAL WIN ON'
+                          : activeInterval > 0
+                          ? `EVERY ${activeInterval} MATCH${activeInterval > 1 ? 'ES' : ''}`
+                          : 'OFF (FAIR MODE)'}
+                      </span>
+                      <span className="px-2 py-0.5 text-[10px] font-black rounded uppercase bg-blue-500/20 text-blue-300 border border-blue-500/30">
+                        {stats.activeBotsCount ?? stats.botCount ?? 0} / 10 BOTS ACTIVE
+                      </span>
+                    </div>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Games Played: <strong className="text-white font-mono">{stats.gamesPlayedCount || 0}</strong> • Up to 10 bots join the lobby and win automatically every N matches.
+                    </p>
+                  </div>
                 </div>
+
+                <button
+                  onClick={handleToggleSystemWin}
+                  className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-transform active:scale-95 shadow-lg ${
+                    stats.systemWinEnabled
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-emerald-500/20'
+                      : 'bg-[#0E131F] hover:bg-[#1E293B] text-gray-300 border border-[#222E44]'
+                  }`}
+                >
+                  {stats.systemWinEnabled ? 'Manual Bot Win: ON' : 'Manual Bot Win: OFF'}
+                </button>
               </div>
 
-              <button
-                onClick={handleToggleSystemWin}
-                className={`px-5 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider transition-transform active:scale-95 shadow-lg ${
-                  stats.systemWinEnabled
-                    ? 'bg-emerald-500 hover:bg-emerald-400 text-black shadow-emerald-500/20'
-                    : 'bg-[#0E131F] hover:bg-[#1E293B] text-gray-300 border border-[#222E44]'
-                }`}
-              >
-                {stats.systemWinEnabled ? 'System Win: ON (Click to Turn OFF)' : 'System Win: OFF (Click to Turn ON)'}
-              </button>
+              <form onSubmit={handleSaveBotSettings} className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-3 border-t border-[#1E293B] text-xs items-end">
+                <div>
+                  <label className="text-gray-400 font-bold mb-1 block">Bots in Room (0 – 10)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="10"
+                    value={botCount}
+                    onChange={e => setBotCount(e.target.value)}
+                    className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
+                  />
+                </div>
+
+                <div className="md:col-span-2">
+                  <label className="text-gray-400 font-bold mb-1 block">Bot Win Every N Matches (0 = Manual Only)</label>
+                  <div className="flex flex-wrap gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      value={botWinInterval}
+                      onChange={e => setBotWinInterval(e.target.value)}
+                      className="w-24 bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono"
+                    />
+                    {[
+                      { label: 'Off (0)', val: 0 },
+                      { label: 'Every 2', val: 2 },
+                      { label: 'Every 3', val: 3 },
+                      { label: 'Every 5', val: 5 }
+                    ].map(preset => (
+                      <button
+                        key={preset.val}
+                        type="button"
+                        onClick={() => setBotWinInterval(preset.val)}
+                        className={`px-3 py-2 rounded-lg font-bold transition-colors ${
+                          Number(botWinInterval) === preset.val
+                            ? 'bg-amber-500 text-black'
+                            : 'bg-[#0E131F] text-gray-300 hover:text-white border border-[#222E44]'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="bg-amber-500 hover:bg-amber-400 text-black font-black uppercase rounded-lg py-2.5 px-4 transition-transform active:scale-95"
+                >
+                  Apply Bot Rules
+                </button>
+              </form>
             </div>
 
             <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B] flex flex-wrap items-center justify-between gap-4">
@@ -549,7 +662,15 @@ export default function AdminApp() {
             </div>
 
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-emerald-400"><Users className="w-4 h-4" /><span className="text-[10px] font-bold uppercase tracking-wider">Active Players</span></div><p className="text-xl font-black mt-2">{stats.activePlayers}</p></div>
+              <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]">
+                <div className="flex items-center space-x-2 text-emerald-400">
+                  <Users className="w-4 h-4" />
+                  <span className="text-[10px] font-bold uppercase tracking-wider">Active Players + Bots</span>
+                </div>
+                <p className="text-xl font-black mt-2">
+                  {stats.activePlayers} <span className="text-xs text-blue-400 font-bold">(+{stats.activeBotsCount || 0} bots)</span>
+                </p>
+              </div>
               <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-amber-400"><DollarSign className="w-4 h-4" /><span className="text-[10px] font-bold uppercase tracking-wider">Current Pot</span></div><p className="text-xl font-black mt-2">{stats.totalPool} ETB</p></div>
               <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-blue-400"><Clock className="w-4 h-4" /><span className="text-[10px] font-bold uppercase tracking-wider">Room Timer</span></div><p className="text-xl font-black mt-2">{stats.remainingTime}s</p></div>
               <div className="bg-[#111726] p-4 rounded-xl border border-[#1E293B]"><div className="flex items-center space-x-2 text-purple-400"><Wallet className="w-4 h-4" /><span className="text-[10px] font-bold uppercase tracking-wider">Registered Users</span></div><p className="text-xl font-black mt-2">{stats.totalUsers || filteredUsers.length}</p></div>
@@ -596,7 +717,7 @@ export default function AdminApp() {
                   {players.length === 0 && (
                     <tr>
                       <td colSpan={5} className="p-6 text-center text-gray-500 font-bold uppercase">
-                        No players currently in the live room.
+                        No real players currently in the live room.
                       </td>
                     </tr>
                   )}
@@ -972,14 +1093,16 @@ export default function AdminApp() {
                     </div>
                   </div>
 
-                  {/* GAME MECHANICS */}
+                  {/* GAME MECHANICS & BOTS */}
                   <div className="p-4 bg-amber-500/5 border border-amber-500/20 rounded-xl space-y-4">
-                    <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-2 flex items-center"><Settings className="w-4 h-4 mr-2" /> Game Mechanics</h3>
+                    <h3 className="text-xs font-bold text-amber-400 uppercase tracking-wider mb-2 flex items-center"><Settings className="w-4 h-4 mr-2" /> Game Mechanics & Bots</h3>
                     <div className="grid grid-cols-2 gap-3">
                       <div><label className="text-xs text-gray-400 mb-1 block">Card Price (ETB)</label><input type="number" value={stakePerCard} onChange={e => setStakePerCard(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                       <div><label className="text-xs text-gray-400 mb-1 block">House Edge (%)</label><input type="number" value={systemPercentage} onChange={e => setSystemPercentage(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                       <div><label className="text-xs text-gray-400 mb-1 block">Lobby Timer (s)</label><input type="number" value={lobbyDuration} onChange={e => setLobbyDuration(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                       <div><label className="text-xs text-gray-400 mb-1 block">Ball Speed (s)</label><input type="number" step="0.5" value={ballCalloutSpeed} onChange={e => setBallCalloutSpeed(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
+                      <div><label className="text-xs text-gray-400 mb-1 block">Bots Count (0–10)</label><input type="number" min="0" max="10" value={botCount} onChange={e => setBotCount(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
+                      <div><label className="text-xs text-gray-400 mb-1 block">Bot Win Every N</label><input type="number" min="0" value={botWinInterval} onChange={e => setBotWinInterval(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                       <div className="col-span-2"><label className="text-xs text-gray-400 mb-1 block">Min Cards To Start</label><input type="number" value={minCards} onChange={e => setMinCards(e.target.value)} className="w-full bg-[#0E131F] border border-[#222E44] rounded-lg p-2.5 text-white font-mono" /></div>
                     </div>
                   </div>
