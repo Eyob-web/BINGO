@@ -66,6 +66,8 @@ export interface StoredData {
     firstDepositBonusPercent: number;
     happyHourEnabled: boolean;
     happyHourBonusPercent: number;
+    botCount: number;
+    botWinInterval: number;
   };
   paymentAccounts: Array<any>;
   transactions: Array<any>;
@@ -100,7 +102,9 @@ const DEFAULT_DATA: StoredData = {
     welcomeBonusAmount: 0,
     firstDepositBonusPercent: 0,
     happyHourEnabled: false,
-    happyHourBonusPercent: 0
+    happyHourBonusPercent: 0,
+    botCount: 0,
+    botWinInterval: 10
   },
   paymentAccounts: [],
   transactions: [],
@@ -700,7 +704,15 @@ export const db = {
       happyHourBonusPercent:
         extra?.happyHourBonusPercent !== undefined
           ? Number(extra.happyHourBonusPercent)
-          : prev.happyHourBonusPercent ?? 0
+          : prev.happyHourBonusPercent ?? 0,
+      botCount:
+        extra?.botCount !== undefined
+          ? Math.min(10, Math.max(0, Math.floor(Number(extra.botCount))))
+          : prev.botCount ?? 0,
+      botWinInterval:
+        extra?.botWinInterval !== undefined
+          ? Math.max(0, Math.floor(Number(extra.botWinInterval)))
+          : prev.botWinInterval ?? 10
     };
     writeDb(data);
   },
