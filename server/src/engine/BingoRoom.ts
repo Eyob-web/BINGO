@@ -63,7 +63,7 @@ export class BingoRoom {
     const settings = (db.getSettings() || {}) as any;
     this.lobbyDuration = settings.lobbyDuration || 60;
     this.cardPrice = settings.cardPrice || 10;
-    this.minCardsToStart = settings.minCardsToStart || 2;
+    this.minCardsToStart = Math.max(2, Number(settings.minCardsToStart) || 2);
     if (typeof settings.systemWinEnabled === 'boolean') {
       this.systemWinEnabled = settings.systemWinEnabled;
     }
@@ -104,6 +104,16 @@ export class BingoRoom {
     if (interval <= 0) return false;
     const targetGameNumber = this.status === 'LOBBY' ? this.gamesPlayedCount + 1 : this.gamesPlayedCount;
     return targetGameNumber > 0 && targetGameNumber % interval === 0;
+  }
+
+  public hasRealPlayersInRound(): boolean {
+    let count = 0;
+    this.connectedClients.forEach((p: ConnectedPlayer) => {
+      if (Array.isArray(p.selectedCards) && p.selectedCards.length > 0) {
+        count++;
+      }
+    });
+    return count > 0;
   }
 
   public getRealTakenCards(): number[] {
@@ -156,7 +166,6 @@ export class BingoRoom {
     } else if (this.status === 'LOBBY') {
       const realTaken = new Set<number>(this.getRealTakenCards());
 
-      // Keep existing bots whose cards don't collide with real players, up to desiredBots
       const validBots: RoomBot[] = [];
       const usedCards = new Set<number>(realTaken);
       const usedNames = new Set<string>(
@@ -179,7 +188,6 @@ export class BingoRoom {
         });
       }
 
-      // Add new bots until we reach desiredBots
       while (validBots.length < desiredBots) {
         const availableNames = SYSTEM_BOT_NAMES.filter(n => !usedNames.has(n));
         const namePool = availableNames.length > 0 ? availableNames : SYSTEM_BOT_NAMES;
@@ -199,7 +207,6 @@ export class BingoRoom {
 
       this.systemBots = validBots;
     } else if (this.status === 'PLAYING' && this.isSystemWinRound() && this.systemBots.length === 0) {
-      // Safety fallback if Admin toggled System Win ON mid-round while botCount was 0
       const usedCards = new Set<number>(this.getRealTakenCards());
       const cardId = this.pickFreeCardId(usedCards);
       const chosenName = SYSTEM_BOT_NAMES[Math.floor(Math.random() * SYSTEM_BOT_NAMES.length)];
@@ -243,7 +250,7 @@ export class BingoRoom {
   ) {
     this.lobbyDuration = lobbyDuration;
     this.cardPrice = cardPrice;
-    this.minCardsToStart = minCardsToStart;
+    this.minCardsToStart = Math.max(2, Number(minCardsToStart) || 2);
     if (typeof systemWinEnabled === 'boolean') {
       this.systemWinEnabled = systemWinEnabled;
     }
@@ -256,10 +263,19 @@ export class BingoRoom {
     if (this.status === 'LOBBY') {
       this.remainingTime = lobbyDuration;
     }
-    db.saveSettings(lobbyDuration, cardPrice, minCardsToStart, systemPercentage, ballCalloutSpeed, undefined, undefined, {
-      botCount: this.botCount,
-      botWinInterval: this.botWinInterval
-    });
+    db.saveSettings(
+      lobbyDuration,
+      cardPrice,
+      this.minCardsToStart,
+      systemPercentage,
+      ballCalloutSpeed,
+      undefined,
+      undefined,
+      {
+        botCount: this.botCount,
+        botWinInterval: this.botWinInterval
+      }
+    );
     this.syncSystemBotParticipation();
 
     const netWin = this.getPrizePool();
@@ -268,7 +284,7 @@ export class BingoRoom {
       data: {
         cardPrice,
         lobbyDuration,
-        minCardsToStart,
+        minCardsToStart: this.minCardsToStart,
         remainingTime: this.remainingTime,
         systemWinEnabled: this.systemWinEnabled,
         botCount: this.botCount,
@@ -519,10 +535,13 @@ export class BingoRoom {
           if (p.selectedCards && p.selectedCards.length > 0) realPlayersWithCards++;
         });
 
-        const botPlayersWithCards = this.systemBots.length;
-        const totalActiveParticipants = realPlayersWithCards + botPlayersWithCards;
+        // Bots count as full players; game starts when at least 2 players & 2+ cards are selected (even if bot-only)
+        const botPlayersWithCards = this.systemBots.filter(b => b.cards && b.cards.length > 0).length;
+        const totalActivePlayers = realPlayersWithCards + botPlayersWithCards;
+        const totalSelectedCards = this.getAllTakenCards().length;
+        const minimumRequiredCards = Math.max(2, Number(this.minCardsToStart) || 2);
 
-        if (realPlayersWithCards === 0 || totalActiveParticipants < 2) {
+        if (totalActivePlayers < 2 || totalSelectedCards < minimumRequiredCards) {
           this.resetToLobby(false);
         } else {
           this.startGame();
@@ -575,7 +594,8 @@ export class BingoRoom {
   private callNextNumber() {
     if (this.status !== 'PLAYING') return;
 
-    if (this.isSystemWinRound() && this.drawnNumbers.length >= this.systemWinTargetBalls) {
+    const botOnlyRound = !this.hasRealPlayersInRound();
+    if ((this.isSystemWinRound() || botOnlyRound) && this.drawnNumbers.length >= this.systemWinTargetBalls) {
       this.triggerSystemWin();
       return;
     }
@@ -609,7 +629,8 @@ export class BingoRoom {
 
     const displayedWinAmount = this.getPrizePool();
     const realPlayerPool = Math.max(0, this.totalPool - this.systemBotPoolContribution);
-    db.addHouseProfit(realPlayerPool > 0 ? realPlayerPool : this.totalPool);
+    // Only record actual real-player stakes in House Profit (bot-only rounds add 0 ETB)
+    db.addHouseProfit(realPlayerPool);
 
     const chosenBot =
       this.systemBots.length > 0
