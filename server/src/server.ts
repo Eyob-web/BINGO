@@ -111,6 +111,8 @@ app.get('/api/admin/config', (_req, res) => {
   const s = db.getSettings();
   res.json({
     ...s,
+    botCount: primaryRoom.botCount,
+    botWinInterval: primaryRoom.botWinInterval,
     systemWinEnabled: primaryRoom.systemWinEnabled,
     gamesPlayedCount: primaryRoom.gamesPlayedCount
   });
@@ -121,13 +123,24 @@ app.post('/api/admin/config', (req, res) => {
     primaryRoom.setSystemWin(req.body.systemWinEnabled);
   }
 
+  const nextBotCount =
+    req.body.botCount !== undefined
+      ? Math.min(10, Math.max(0, Math.floor(Number(req.body.botCount))))
+      : primaryRoom.botCount;
+  const nextBotWinInterval =
+    req.body.botWinInterval !== undefined
+      ? Math.max(0, Math.floor(Number(req.body.botWinInterval)))
+      : primaryRoom.botWinInterval;
+
   primaryRoom.updateConfig(
     Number(req.body.lobbyDuration),
     Number(req.body.cardPrice),
     Number(req.body.minCardsToStart),
     Number(req.body.systemPercentage),
     Number(req.body.ballCalloutSpeed),
-    req.body.systemWinEnabled
+    req.body.systemWinEnabled,
+    nextBotCount,
+    nextBotWinInterval
   );
 
   db.saveSettings(
@@ -152,13 +165,17 @@ app.post('/api/admin/config', (req, res) => {
       happyHourBonusPercent:
         req.body.happyHourBonusPercent !== undefined
           ? Math.max(0, Number(req.body.happyHourBonusPercent))
-          : undefined
+          : undefined,
+      botCount: nextBotCount,
+      botWinInterval: nextBotWinInterval
     }
   );
 
   res.json({
     success: true,
     ...db.getSettings(),
+    botCount: primaryRoom.botCount,
+    botWinInterval: primaryRoom.botWinInterval,
     systemWinEnabled: primaryRoom.systemWinEnabled
   });
 });
@@ -171,6 +188,46 @@ app.post('/api/admin/system-win', (req, res) => {
   res.json({
     success: true,
     systemWinEnabled: primaryRoom.systemWinEnabled,
+    botCount: primaryRoom.botCount,
+    botWinInterval: primaryRoom.botWinInterval,
+    gamesPlayedCount: primaryRoom.gamesPlayedCount,
+    isSystemWinRound: primaryRoom.isSystemWinRound()
+  });
+});
+
+app.post('/api/admin/bot-settings', (req, res) => {
+  const nextBotCount =
+    req.body.botCount !== undefined
+      ? Math.min(10, Math.max(0, Math.floor(Number(req.body.botCount))))
+      : primaryRoom.botCount;
+  const nextBotWinInterval =
+    req.body.botWinInterval !== undefined
+      ? Math.max(0, Math.floor(Number(req.body.botWinInterval)))
+      : primaryRoom.botWinInterval;
+
+  primaryRoom.setBotConfig(nextBotCount, nextBotWinInterval);
+
+  const s = db.getSettings();
+  db.saveSettings(
+    s.lobbyDuration,
+    s.cardPrice,
+    s.minCardsToStart,
+    s.systemPercentage,
+    s.ballCalloutSpeed,
+    s.referralBonusAmount,
+    s.wageringMultiplier,
+    {
+      botCount: nextBotCount,
+      botWinInterval: nextBotWinInterval
+    }
+  );
+
+  res.json({
+    success: true,
+    botCount: primaryRoom.botCount,
+    activeBotsCount: primaryRoom.systemBots.length,
+    botWinInterval: primaryRoom.botWinInterval,
+    systemWinEnabled: primaryRoom.systemWinEnabled,
     gamesPlayedCount: primaryRoom.gamesPlayedCount,
     isSystemWinRound: primaryRoom.isSystemWinRound()
   });
@@ -180,6 +237,9 @@ app.get('/api/admin/stats', (_req, res) => {
   const todayKey = new Date().toISOString().slice(0, 10);
   res.json({
     activePlayers: primaryRoom.connectedClients.size,
+    activeBotsCount: primaryRoom.systemBots.length,
+    botCount: primaryRoom.botCount,
+    botWinInterval: primaryRoom.botWinInterval,
     totalPool: primaryRoom.totalPool,
     prizePool: primaryRoom.getPrizePool(),
     currentRound: primaryRoom.status,
